@@ -3229,7 +3229,7 @@ $("cl").onclick=e=>{const u=sel;const del=e.target.closest("[data-del]");
   const b=e.target.closest("[data-v]");if(!b)return;const k=b.closest("li").dataset.k;const v=b.dataset.v;
   if(u.done&&u.src!="sheet")return;
   if(u.chk[k]==v)delete u.chk[k];else u.chk[k]=v;afterChk(u)};
-function afterChk(u){let msg="";syncDf(u);if(u.done&&u.src!="sheet"&&!canDone(u)){u.done=false;u.on="";msg="Completion removed because a point is no longer answered."}
+function afterChk(u){let msg="";syncDf(u);if(u.done&&u.src!="sheet"&&u.src!="pm"&&!canDone(u)){u.done=false;u.on="";msg="Completion removed because a point is no longer answered."}
   if(!u.done&&Object.keys(u.chk).length)u.wip=true;
   const y=$("pQ").scrollTop,y2=$("pD").scrollTop;render();$("pQ").scrollTop=y;$("pD").scrollTop=y2;if(msg){$("lockmsg").textContent=msg;$("lockmsg").className="note warn"}queueSave()}
 $("naAll").onclick=()=>{if(sel.done)return;items(sel).forEach(x=>{if(!sel.chk[x.k])sel.chk[x.k]="na"});afterChk(sel)};
@@ -3252,7 +3252,7 @@ function apply(s,keepPlanOnly){
   LEAVES.forEach(u=>{const x=(s.leaves||{})[u.id];
     if(keepPlanOnly){u.done=false;u.wip=false;u.src="";u.chk={};u.ph={};u.df={};u.xd=[];u.dn=[];u.by="";u.rem="";u.on="";return}
     if(!x){u.d=u.def;u.done=false;u.wip=false;u.src="";u.chk={};u.ph={};u.df={};u.xd=[];u.dn=[];u.custom=[];u.by="";u.rem="";u.on="";return}
-    u.d=(s.dv||1)<2&&x.d==DEF1[u.id]?u.def:(x.d??u.def);u.chk={...(x.chk||{})};u.ph=JSON.parse(JSON.stringify(x.ph||{}));u.df=JSON.parse(JSON.stringify(x.df||{}));u.xd=JSON.parse(JSON.stringify(x.xd||[]));u.dn=JSON.parse(JSON.stringify(x.dn||[]));u.custom=[...(x.custom||[])];u.by=x.by||"";u.rem=x.rem||"";u.on=x.on||"";u.src=x.src||"";u.done=!!x.done&&(u.src=="sheet"||canDone(u));u.wip=!u.done&&!!x.wip});
+    u.d=(s.dv||1)<2&&x.d==DEF1[u.id]?u.def:(x.d??u.def);u.chk={...(x.chk||{})};u.ph=JSON.parse(JSON.stringify(x.ph||{}));u.df=JSON.parse(JSON.stringify(x.df||{}));u.xd=JSON.parse(JSON.stringify(x.xd||[]));u.dn=JSON.parse(JSON.stringify(x.dn||[]));u.custom=[...(x.custom||[])];u.by=x.by||"";u.rem=x.rem||"";u.on=x.on||"";u.src=x.src||"";u.done=!!x.done&&(u.src=="sheet"||u.src=="pm"||canDone(u));u.wip=!u.done&&!!x.wip});
   if(!keepPlanOnly){STGT={};Object.entries(s.tg||{}).forEach(([k,v])=>{if(/^\d{4}-\d\d-\d\d$/.test(v))STGT[k]=v})}
   if(!keepPlanOnly&&Array.isArray(s.groups)){let gl=s.groups;
     if(gl.length&&Array.isArray(gl[0])&&Array.isArray(gl[0][0]))gl=gl.flat(); // older per-stage format
@@ -8650,6 +8650,106 @@ async function qrExcel(){const m=$("qrxmsg");try{await loadXLSX();const wb=XLSX.
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(q),"Quantities");
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["Norm","Unit","Value"],...QRN.map(([k,l,u])=>[l,u,qrN(k)]),[],["Material","Unit","Rate ₹"],...QRM.map(([k,nm,u])=>[nm,u,qrRate(k)])]),"Norms");
   const out=XLSX.write(wb,{bookType:"xlsx",type:"array"});m.textContent=await saveFile(`AK_room_quantities_${iso(new Date())}.xlsx`,new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}))}catch(e){m.textContent="Could not make the Excel file: "+e.message}}
+// ---------- v54: completions stick on every phone; PM can close the checklist, complete from the site diary, and send work back; engineers get a "From the PM" inbox ----------
+{const st=document.createElement("style");st.textContent=`
+.ntbtn{display:inline-flex!important;align-items:center;gap:6px;width:auto!important;padding:0 12px!important;font-weight:700;font-size:13px;background:var(--badbg)!important;color:var(--bad)!important}
+.ntl{list-style:none;margin:0;padding:0;display:grid;gap:10px}.ntl li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--well);display:grid;gap:6px}
+.ntl li b{font-size:14px}.ntl li small{color:var(--mute);font-size:12px}.ntl .why{font-weight:700;color:var(--bad)}.ntl .okm{font-weight:700;color:var(--ok)}
+.nth{margin:14px 0 8px;font-size:13px;color:var(--mute)}
+.bkr{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.bkr button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:6px 10px;font:700 12px/1 inherit;cursor:pointer}.bkr button[aria-pressed="true"]{background:var(--bad);border-color:var(--bad);color:#fff}
+.pmcx p{margin:0 0 10px}.pmcx .fxacts{display:grid;gap:8px;margin:0}.pmcx .fxacts button{width:100%;min-height:44px}
+.rdpm{margin-left:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:4px 10px;font:700 11.5px/1 inherit;cursor:pointer}
+.sbban{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--badbg);font-size:13px}.sbban b{color:var(--bad)}.sbban button{margin-top:8px}`;document.head.appendChild(st)}
+const PMN=()=>(ME&&ME.name)||(ROLE&&ROLE.name)||"Project manager";
+const nowI=()=>new Date().toISOString();
+// ---- 1. a completion is kept on every phone: the newest change to an activity's status wins, field by field ----
+let DSG={v:null,m:{}};const dSig=x=>[x.done?1:0,x.wip?1:0,x.src||"",x.on||"",x.ckp?1:0,x.ckpm?1:0].join("|");
+{const s0=snapshot;snapshot=function(){const s=s0.apply(this,arguments);try{const same=DSG.v!=null&&String(DSG.v)==String(loadedVilla);LEAVES.forEach(u=>{const g=dSig(u);if(same&&DSG.m[u.id]!==undefined&&DSG.m[u.id]!==g)u.dmt=nowI();DSG.m[u.id]=g;const x=s.leaves[u.id];if(x){if(u.dmt)x.dmt=u.dmt;if(u.ckpm)x.ckpm=u.ckpm}});DSG.v=loadedVilla}catch(e){}return s}}
+{const a0=apply;apply=function(s){a0.apply(this,arguments);try{LEAVES.forEach(u=>{const x=((s&&s.leaves)||{})[u.id]||{};u.dmt=x.dmt||"";u.ckpm=x.ckpm||null});DSG={v:loadedVilla,m:{}};LEAVES.forEach(u=>DSG.m[u.id]=dSig(u))}catch(e){}}}
+const DFLD=["done","wip","src","on","ckp","ckpm","pw","dmt"];
+{const m0=syMerge;syMerge=function(l,r){const o=m0(l,r);try{for(const id in (l.leaves||{})){const a=l.leaves[id],b=(r.leaves||{})[id],p=o.leaves[id];if(!a||!b||!p)continue;const da=String(a.dmt||""),db=String(b.dmt||"");if(da==db)continue;const w=da>db?a:b;DFLD.forEach(k=>{if(w[k]===undefined)delete p[k];else p[k]=w[k]})}}catch(e){}return o}}
+{const mk=markDoneOn;markDoneOn=function(n,id,d,on){const open=loadedVilla&&String(loadedVilla)==String(n);const r=mk.apply(this,arguments);const t=nowI();
+  if(open){const u=LEAF[id];if(u){u.dmt=t;changed();saveNow()}}else{const k=vkey(String(n)),s=SITE[k];if(s&&s.leaves&&s.leaves[id]){s.leaves[id].dmt=t;ls.set("amr-planner:"+k,JSON.stringify(s))}}vsSoon();return r}}
+{const l0=leafSet;leafSet=function(n,id,fn){return l0.call(this,n,id,x=>{fn(x);x.dmt=nowI()})}}
+// an open villa takes in changes made on other phones as they arrive
+function vsRemote(){const v=villa();if(!v||!loadedVilla||String(loadedVilla)!=String(v))return;const k=vkey(String(v));if(syDirty(k))return;const r=SITE[k];if(!r||!(r.v>=3)||!r.leaves)return;
+  const ch=LEAVES.some(u=>{const x=r.leaves[u.id];if(!x)return false;return dSig(u)!==dSig(x)||JSON.stringify(u.chk||{})!==JSON.stringify(x.chk||{})});if(!ch)return;
+  const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&!$("fxDlg").contains(a))return;apply(r,false);try{render()}catch(e){}vsSoon()}
+let vsT=null;function vsSoon(){clearTimeout(vsT);vsT=setTimeout(()=>{try{if(view=="U")renderVst();else if(view=="S")paintMap();else if(view=="O")renderOverview();else if(["T","L","R","W","N"].includes(view))scRefresh();else if(view=="P"||view=="C")render()}catch(e){}},250)}
+// ---- 2. the PM's choices for finishing an activity, used by approvals, the site diary and the status page ----
+const BKR=["Fill the checklist","Add or retake photos","Re-verify on site","Other"];
+function pmFinish(v,leaf,d,how,note){const by=PMN(),t=nowI();markDoneOn(+v,+leaf,d,true);
+  leafSet(+v,+leaf,x=>{if(how=="pend"){x.ckp={by,at:t};x.ckpm=null}else if(how=="close"){x.ckp=null;x.ckpm={by,at:t}}else{x.ckp=null}});
+  aprAll().filter(r=>r.v==+v&&r.leaf==+leaf&&r.st=="pend").forEach(r=>aprSet(r.d,v,leaf,"ok",how=="pend"?"Approved with checklist pending":how=="close"?"Completed; checklist closed by the PM":""));
+  status(`Villa ${v}: ${(LEAF[leaf]||{}).n} ${how=="pend"?"completed, checklist pending":"completed"}.`);vsSoon()}
+function pmSendBack(v,leaf,d,why,note){const rows=aprAll().filter(r=>r.v==+v&&r.leaf==+leaf&&r.st=="pend");const txt=why+(note?": "+note:"");
+  if(rows.length){rows.forEach(r=>aprSet(r.d,v,leaf,"back",txt))}else{const w=wkLoad(d),t=nowI();let r=w.rows.find(x=>x.kind=="apr"&&!x.del&&x.v==+v&&x.leaf==+leaf);
+    if(!r){r={id:`apr:${v}:${leaf}`,kind:"apr",v:+v,leaf:+leaf};w.rows.push(r)}Object.assign(r,{st:"back",src:"pm",by:"",eid:"",at:t,mt:t,note:txt,ack:null,pm:{by:PMN(),at:t}});wkStore(w,true)}
+  aprBadge();status(`Villa ${v}: sent to the engineers – ${txt}.`)}
+function bkPicker(host,onSend){if(host.querySelector(".bkbox"))return;host.insertAdjacentHTML("beforeend",`<div class="bkbox"><div class="bkr">${BKR.map((x,i)=>`<button type="button" data-bk="${i}" aria-pressed="${i==0}">${x}</button>`).join("")}</div><div class="aprbk"><input class="fxi" placeholder="Note for the engineer (optional)"><button type="button" class="fxb sm bad">Send to engineer</button></div></div>`);
+  const b=host.querySelector(".bkbox");let pick=0;b.querySelectorAll("[data-bk]").forEach(x=>x.onclick=()=>{pick=+x.dataset.bk;b.querySelectorAll("[data-bk]").forEach(y=>y.setAttribute("aria-pressed",y==x))});
+  b.querySelector(".aprbk button").onclick=()=>{const note=b.querySelector("input").value.trim();if(pick==3&&!note){b.querySelector("input").focus();return}onSend(BKR[pick],note)}}
+function pmComplete(v,leaf,d){const u=leafOf(+v,+leaf);if(!u)return;const s=clStat(u),cm=coMissing(u),full=s.tot>0&&s.open==0&&!cm.length,t=iso(new Date());
+  const dl=fxDialog(`Villa ${v} · ${esc(u.n)}`,`<div class="pmcx"><p class="fxsm">${esc(u.seq.n)} › ${esc(u.stn)}</p>
+   <div class="aprk ${full?"ok":"pend"}" style="margin:0 0 10px">${s.tot?`Checklist ${s.tot-s.open} of ${s.tot} answered${s.na?` · ${s.na} N/A`:""}${s.open?` · ${s.open} still to check`:""}`:"No checklist answers yet"}${cm.length?` · photos missing: ${cm.map(p=>PHS[p]).join(", ")}`:full?" · photos added":""}</div>
+   <label class="fxf" style="margin:0 0 12px"><span>Completed on</span><input class="fxi" type="date" id="pmcOn" value="${d>t?t:d}" max="${t}"></label>
+   <div class="fxacts">${full?`<button type="button" class="fxb pri" data-pmc="full">Mark completed</button>`:`<button type="button" class="fxb pri" data-pmc="close">Mark completed and close the checklist</button><button type="button" class="fxb" data-pmc="pend">Mark completed – checklist pending</button>`}
+   <button type="button" class="fxb fxgh" data-pmc="back">Send to the engineer…</button></div>
+   ${full?"":`<p class="fxsm" style="margin-top:10px">“Close the checklist” counts the activity as 100% complete and records that you signed off the open points. “Checklist pending” counts 90% until the engineer finishes the checklist.</p>`}<div id="pmcBk"></div></div>`);
+  dl.querySelectorAll("[data-pmc]").forEach(b=>b.onclick=()=>{const k=b.dataset.pmc,on=$("pmcOn").value||t;if(k=="back"){bkPicker($("pmcBk"),(why,note)=>{pmSendBack(v,leaf,on,why,note);dl.hidden=true;vsSoon()});return}pmFinish(v,leaf,on,k);dl.hidden=true})}
+// approvals: add "close the checklist", and send back with a reason
+{const oa=openApprovals;openApprovals=function(tab){oa.apply(this,arguments);const D=$("fxDlg");if(!D)return;
+  D.querySelectorAll("[data-apr]").forEach(li=>{const [dd,v,leaf]=li.dataset.apr.split("|");const P=aprPending().find(x=>x.v==+v&&x.leaf==+leaf);const on=(P&&(P.on||P.d))||dd;
+    const ck2=li.querySelector("[data-apck2]");if(ck2&&!li.querySelector("[data-apcl]")){ck2.insertAdjacentHTML("beforebegin",`<button type="button" class="fxb sm pri" data-apcl="1">Approve – close the checklist</button>`);ck2.classList.remove("pri");
+      li.querySelector("[data-apcl]").onclick=()=>{pmFinish(v,leaf,on,"close");openApprovals()};ck2.onclick=()=>{pmFinish(v,leaf,on,"pend");openApprovals()}}
+    const ok=li.querySelector("[data-apok]");if(ok)ok.onclick=()=>{pmFinish(v,leaf,on,"full");openApprovals()};
+    const bk=li.querySelector("[data-apbk]");if(bk){bk.textContent="Send to engineer…";bk.onclick=()=>bkPicker(li,(why,note)=>{pmSendBack(v,leaf,dd,why,note);openApprovals()})}
+    const p=[...li.querySelectorAll("p.fxsm")].find(x=>/progress stays at 90%/.test(x.textContent));if(p)p.textContent="“Close the checklist” completes it at 100% and records your sign-off on the open points. “Checklist pending” counts it at 90% until the engineer finishes the checklist."})}}
+// progress: a checklist closed by the PM counts in full (only "checklist pending" is held at 90%)
+// site diary: the PM can mark scheduled work completed
+{const rr=renderRd;renderRd=function(){rr.apply(this,arguments);if(!canEdit("plan"))return;const box=$("viewR");if(!box)return;const d=(typeof RD!="undefined"&&RD.mode=="day")?RD.d:iso(new Date());
+  box.querySelectorAll("tr[data-rdv][data-rdl]").forEach(tr=>{const v=+tr.dataset.rdv,leaf=+tr.dataset.rdl;if(!LEAF[leaf])return;const cell=tr.children[4]||tr.lastElementChild;if(!cell||cell.querySelector(".rdpm,.rddone"))return;
+    if(leafDone(v,leaf)){const x=leafOf(v,leaf);cell.insertAdjacentHTML("beforeend",` <span class="aprc ok rddone">${x&&x.ckp?"Completed · checklist pending":"Completed"}</span>`);return}
+    cell.insertAdjacentHTML("beforeend",` <button type="button" class="rdpm">Mark completed</button>`);cell.querySelector(".rdpm").onclick=e=>{e.stopPropagation();pmComplete(v,leaf,d)}})}}
+// status page: the PM's "Completed" opens the same choices when the checklist is not finished
+{const rv=renderVst;renderVst=function(){rv.apply(this,arguments);if(!canEdit("plan"))return;const box=$("viewU");if(!box)return;const v=villa();if(!v)return;
+  box.querySelectorAll("[data-vs]").forEach(li=>{const u=LEAF[li.dataset.vs],b=li.querySelector('[data-vss="done"]');if(!u||!b||u.done)return;if(canDone(u)&&!coMissing(u).length)return;
+    b.addEventListener("click",e=>{e.stopImmediatePropagation();e.preventDefault();pmComplete(v,u.id,iso(new Date()))},true)});
+  box.querySelectorAll("[data-vs]").forEach(li=>{const u=LEAF[li.dataset.vs];const vsn=li.querySelector(".vsn");if(u&&u.done&&u.ckpm&&vsn&&!vsn.querySelector(".ckmchip"))vsn.insertAdjacentHTML("beforeend",`<span class="aprc ok ckmchip">Checklist closed by ${esc(u.ckpm.by||"PM")}</span>`)})}}
+// engineers: ticking "Mark as completed" on the Checklists page asks the PM instead of completing it directly
+{const dn=$("dn"),o=dn.onchange;dn.onchange=e=>{const u=sel;const wasDone=u&&u.done;const r=o.call(dn,e);if(!u||canEdit("plan")||wasDone||!u.done)return r;
+  u.done=false;u.wip=true;u.on="";u.src="";changed();saveNow();dn.checked=false;const v=villa(),t=iso(new Date());const a=aprAdd(t,v,u.id,"checklist");if(a){const w=wkLoad(t),x=w.rows.find(z=>z.id==a.id);if(x){x.on=u.ae||t;x.as=u.as||"";x.ae=u.ae||"";wkStore(w,true)}}
+  aprAll().filter(x=>x.v==+v&&x.leaf==u.id&&x.st=="back"&&!x.ack).forEach(x=>ntAck(x));const lm=$("lockmsg");if(lm){lm.className="note";lm.textContent="Sent to the project manager for approval. It is marked completed once the PM approves it."}try{ckpPaint()}catch(er){}return r}}
+// ---- 3. engineers' inbox: what the PM sent back, approved or undid ----
+const ntMine=r=>{if(!ME)return true;if(!r.by&&!r.eid)return true;return r.eid==ME.id||pNorm(r.by)==pNorm(ME.name)};
+function ntItems(){const lim=iso(new Date(Date.now()-14*864e5));const A=aprAll(30),out={back:[],ok:[],stu:[]};const seen=new Set();
+  A.forEach(r=>{if(!ntMine(r)||r.ack)return;const k=r.v+":"+r.leaf;if(r.st=="back"&&!leafDone(r.v,r.leaf)){if(seen.has("b"+k))return;seen.add("b"+k);out.back.push(r)}else if(r.st=="ok"&&r.pm&&String(r.pm.at).slice(0,10)>=lim){if(seen.has("o"+k))return;seen.add("o"+k);out.ok.push(r)}});
+  stuAll().forEach(r=>{if(r.st=="back"&&!r.ack&&ntMine(r))out.stu.push(r)});return out}
+function ntAck(r){const w=wkLoad(r.d),x=w.rows.find(z=>z.id==r.id);if(!x)return;x.ack=nowI();x.mt=x.ack;wkStore(w,true)}
+function ntBadge(){let b=$("ntB");const mb=$("mnB");if(!mb)return;if(canEdit("plan")){if(b)b.remove();return}const I=ntItems(),n=I.back.length+I.ok.length+I.stu.length;
+  if(!n){if(b)b.remove();return}if(!b){b=document.createElement("button");b.type="button";b.id="ntB";b.className="hbtn ntbtn";mb.parentElement.before(b);b.onclick=()=>ntOpen()}
+  b.innerHTML=`<span>${n}</span> from the PM`;b.classList.toggle("aprbtn",!I.back.length&&!I.stu.length);b.classList.toggle("ntbtn",!!(I.back.length||I.stu.length))}
+function ntOpen(){const I=ntItems();const nm=id=>LEAF[id]||{n:"",seq:{n:""},stn:""};const when=r=>r.pm&&r.pm.at?new Date(r.pm.at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"";
+  const body=`${I.back.length?`<h4 class="nth">Sent back to you · ${I.back.length}</h4><ul class="ntl">${I.back.map(r=>{const u=nm(r.leaf),x=leafOf(r.v,r.leaf),s=x?clStat(x):{open:0,tot:0},cm=x?coMissing(x):[];return`<li data-nt="${r.d}|${r.id}"><b>Villa ${r.v} · ${esc(u.n)}</b><small>${esc(u.seq.n)} › ${esc(u.stn)} · by ${esc((r.pm&&r.pm.by)||"PM")} · ${when(r)}</small><span class="why">${esc(r.note||"Sent back")}</span>
+      <small>${s.tot?`Checklist ${s.tot-s.open} of ${s.tot} answered`:"Checklist not started"}${cm.length?` · photos missing: ${cm.map(p=>PHS[p]).join(", ")}`:""}</small>
+      <div class="fxacts" style="margin:0"><button type="button" class="fxb sm pri" data-ntgo="1">Open checklist</button><button type="button" class="fxb sm" data-ntre="1">Send to PM again</button><button type="button" class="fxb sm fxgh" data-ntok="1">Got it</button></div></li>`}).join("")}</ul>`:""}
+   ${I.stu.length?`<h4 class="nth">Status changes undone by the PM · ${I.stu.length}</h4><ul class="ntl">${I.stu.map(r=>{const u=nm(r.leaf);return`<li data-nts="${r.d}|${r.id}"><b>Villa ${r.v} · ${esc(u.n)}</b><small>${esc(STL[r.from])} → ${esc(STL[r.to])} was undone · ${when(r)}</small><div class="fxacts" style="margin:0"><button type="button" class="fxb sm fxgh" data-ntok="1">Got it</button></div></li>`}).join("")}</ul>`:""}
+   ${I.ok.length?`<h4 class="nth">Approved · ${I.ok.length}</h4><ul class="ntl">${I.ok.map(r=>{const u=nm(r.leaf);return`<li data-nt="${r.d}|${r.id}"><b>Villa ${r.v} · ${esc(u.n)}</b><span class="okm">${esc(r.note||"Approved as completed")}</span><small>by ${esc((r.pm&&r.pm.by)||"PM")} · ${when(r)}</small></li>`}).join("")}</ul><div class="fxacts"><button type="button" class="fxb sm fxgh" id="ntClr">Clear approved</button></div>`:""}
+   ${!I.back.length&&!I.stu.length&&!I.ok.length?`<div class="fxempty">Nothing from the PM right now.</div>`:""}`;
+  const dl=fxDialog("From the project manager",body);
+  dl.querySelectorAll("[data-nt]").forEach(li=>{const [d,id]=li.dataset.nt.split("|");const r=aprAll(30).find(x=>x.d==d&&x.id==id);if(!r)return;const q=s=>li.querySelector(s);
+    if(q("[data-ntgo]"))q("[data-ntgo]").onclick=()=>{dl.hidden=true;ogOpen(r.v,r.leaf)};
+    if(q("[data-ntok]"))q("[data-ntok]").onclick=()=>{ntAck(r);ntBadge();ntOpen()};
+    if(q("[data-ntre]"))q("[data-ntre]").onclick=()=>{const t=iso(new Date());const w=wkLoad(t);let x=w.rows.find(z=>z.kind=="apr"&&!z.del&&z.v==r.v&&z.leaf==r.leaf);if(x&&x.st=="back"&&x.id!==r.id){}aprAdd(t,r.v,r.leaf,"checklist");
+      const lf=leafOf(r.v,r.leaf),w2=wkLoad(t),y=w2.rows.find(z=>z.kind=="apr"&&!z.del&&z.v==r.v&&z.leaf==r.leaf);if(y){y.st="pend";y.by=(ME&&ME.name)||y.by;y.eid=ME&&ME.id||y.eid;y.on=(lf&&lf.ae)||r.on||t;y.ack=null;y.mt=nowI();wkStore(w2,true)}
+      aprAll(30).filter(z=>z.v==r.v&&z.leaf==r.leaf&&z.st=="back").forEach(z=>{if(!(z.d==t&&z.id==(y&&y.id)))ntAck(z)});status("Sent to the project manager again.");ntBadge();ntOpen()}});
+  dl.querySelectorAll("[data-nts]").forEach(li=>{const [d,id]=li.dataset.nts.split("|");const r=stuAll().find(x=>x.d==d&&x.id==id);if(!r)return;li.querySelector("[data-ntok]").onclick=()=>{ntAck(r);ntBadge();ntOpen()}});
+  const c=$("ntClr");if(c)c.onclick=()=>{I.ok.forEach(ntAck);ntBadge();ntOpen()}}
+{const ab=aprBadge;aprBadge=function(){const r=ab.apply(this,arguments);try{ntBadge()}catch(e){}return r}}
+// Checklists page: show the engineer why the PM sent this activity back
+{const ck=ckpPaint;ckpPaint=function(){ck.apply(this,arguments);const lock=$("lock");if(!lock||!sel)return;const u=sel,v=villa();let b=$("sbBan");const r=!canEdit("plan")&&!u.done?aprAll(30).find(x=>x.v==+v&&x.leaf==u.id&&x.st=="back"&&!x.ack):null;
+  if(!r){if(b)b.remove();return}if(!b){b=document.createElement("div");b.id="sbBan";b.className="sbban";lock.prepend(b)}b.innerHTML=`<b>Sent back by ${esc((r.pm&&r.pm.by)||"the PM")}:</b> ${esc(r.note||"")}. Fix it, then tick “Mark as completed” or use “Send to PM again” from the PM inbox.`}}
+setTimeout(()=>{try{ntBadge()}catch(e){}},1500);
 // installed app: register the offline cache
 if(window.AKAPP&&"serviceWorker" in navigator&&(location.protocol=="https:"||location.hostname=="localhost")){navigator.serviceWorker.register("sw.js").catch(()=>{})}
 
@@ -8659,7 +8759,7 @@ if(window.AKAPP&&"serviceWorker" in navigator&&(location.protocol=="https:"||loc
       DB.doc("meta/drawings").onSnapshot(d=>{if(d.exists){const x=d.data();if(Array.isArray(x.list)&&!syDirty("w:__dwg")){DWG=x.list;saveDwgLocal();renderDrawings()}}},()=>{});
       DB.doc("meta/qty").onSnapshot(d=>{if(d.exists){const x=d.data();Object.assign(Q,{typ:x.typ||Q.typ,v:x.v||{},rules:x.rules||{},rates:x.rates||{},mas:x.mas||Q.mas,crate:x.crate||Q.crate,rm:x.rm||Q.rm||{},rn:x.rn||Q.rn||{}});qSaveLocal();if(view=="Q"&&!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest("#qbody input")))renderQty()}},()=>{});
       DB.doc("meta/priority").onSnapshot(d=>{if(d.exists){const x=d.data();if(Array.isArray(x.list)){PRI=x.list.filter(y=>y&&SITEGEO.plots[y.n]);try{localStorage.setItem("ak-priority",JSON.stringify(PRI))}catch(e){}if(view=="S")paintMap();else if(view=="O")renderOverview()}}},()=>{});
-      DB.collection("villas").onSnapshot(q=>{const next={};q.docs.forEach(d=>{const x=d.data();if(x&&x.v>=3)next[d.id]=x});for(const k in SITE){const a=SITE[k],b=next[k];if(a&&a.v>=3&&(!b||syDirty(k)||String(a.saved||"")>String(b.saved||""))){next[k]=a;if(!syDirty(k)&&b)syMark(k)}}SITE=next;for(const k in next)ls.set("amr-planner:"+k,JSON.stringify(next[k]));if(view=="S")paintMap();else if(view=="O")renderOverview()},()=>{});
+      DB.collection("villas").onSnapshot(q=>{const next={};q.docs.forEach(d=>{const x=d.data();if(x&&x.v>=3)next[d.id]=x});for(const k in SITE){const a=SITE[k],b=next[k];if(a&&a.v>=3&&(!b||syDirty(k)||String(a.saved||"")>String(b.saved||""))){next[k]=a;if(!syDirty(k)&&b)syMark(k)}}SITE=next;for(const k in next)ls.set("amr-planner:"+k,JSON.stringify(next[k]));if(view=="S")paintMap();else if(view=="O")renderOverview();try{vsRemote()}catch(e){}},()=>{});
       if(villa()&&!syDirty(vkey(villa()))){const d=await DB.doc("villas/"+vkey(villa())).get().catch(()=>null);if(d&&d.exists&&d.data().v>=3){apply(d.data(),false);render();status(`Opened shared plan for villa ${villa()}`)}}}}catch(e){}})();
 </script>
 
