@@ -3025,11 +3025,11 @@ document.addEventListener("keydown",e=>{if($("dvw").hidden)return;if(e.target.cl
   const st=60;if(e.key=="ArrowRight"){DZ.tx-=st;dvApply()}if(e.key=="ArrowLeft"){DZ.tx+=st;dvApply()}if(e.key=="ArrowUp"){DZ.ty+=st;dvApply()}if(e.key=="ArrowDown"){DZ.ty-=st;dvApply()}});
 new ResizeObserver(()=>{if(!$("dvw").hidden&&$("dvB").querySelector(".dvs"))dvFitView()}).observe($("dvB"));
 function renderKPI(S){
-  const nd=LEAVES.filter(u=>u.done).length,base=startDate()>today?startDate():today;
+  const nd=LEAVES.filter(u=>u.done&&!isMep(u.id)).length,base=startDate()>today?startDate():today;
   $("k1").textContent=S.tot+" days";$("k1s").textContent=$("sun").checked?"working days, Sundays off":"calendar days";
   $("k2").textContent=(S.serial-S.tot)+" days";$("k2s").textContent=`vs ${S.serial} days one by one`;
-  $("k3").textContent=S.pend+" days";$("k3s").textContent=`${LEAVES.length-nd} activities open`;
-  $("k5").textContent=`${nd} / ${LEAVES.length}`;$("k5s").textContent=`${Math.round(100*nd/LEAVES.length)}% of activities`;
+  $("k3").textContent=S.pend+" days";$("k3s").textContent=`${CIVN()-nd} activities open`;
+  $("k5").textContent=`${nd} / ${CIVN()}`;$("k5s").textContent=`${Math.round(100*nd/CIVN())}% of activities`;
   $("k7").textContent=fmt(S.end);$("k7s").textContent="start "+fmt(startDate());
   $("k8").textContent=S.pend?fmt(workDays(base,S.pend)[S.pend-1]):"Complete";
   $("lg").innerHTML=SEQ.map(s=>`<span><i style="background:${scol(s.i)}"></i>${s.n}</span>`).join("")+`<span><i style="background:var(--na);box-shadow:inset 0 -3px 0 var(--acc)"></i>In progress</span><span><i class="pl"></i>Runs with selected</span><span><i class="td"></i>Today</span>`;
@@ -3318,9 +3318,9 @@ function makePDF(mode,opts){opts=opts||{};
     didParseCell:d=>{if(d.section=="body"&&d.column.index==7&&String(d.cell.raw).startsWith("Completed"))d.cell.styles.textColor=[36,135,90]},
     margin:{top:28,left:14,right:14,bottom:14},didDrawPage:d=>{if(d.pageNumber>1)head()}});
   y=doc.lastAutoTable.finalY+8;if(y>H-30){doc.addPage();head();y=32}
-  const nd=LEAVES.filter(u=>u.done).length;
+  const nd=LEAVES.filter(u=>u.done&&!isMep(u.id)).length;
   doc.setFontSize(9.5);doc.setTextColor(...ink);doc.setFont("helvetica","bold");
-  doc.text(pdfTxt(`Summary: ${S.tot} days planned  |  ${S.serial-S.tot} days saved by parallel work  |  ${nd} of ${LEAVES.length} activities completed  |  ${S.pend} days pending`),14,y);
+  doc.text(pdfTxt(`Summary: ${S.tot} days planned  |  ${S.serial-S.tot} days saved by parallel work  |  ${nd} of ${CIVN()} activities completed  |  ${S.pend} days pending`),14,y);
   doc.setFont("helvetica","normal");doc.setTextColor(...mute);doc.setFontSize(9);
   doc.text("Site Engineer: ____________________      Project Manager: ____________________      Date: ____________",14,y+12);}
   if(mode>0){const list=opts.only||LEAVES.filter(u=>mode==3||(u.done&&u.src!="sheet")),withPh=opts.only?(!!opts.photos&&!opts.blank):mode>=2,R={y:"Yes",n:"No",na:"N/A"};
@@ -3439,7 +3439,7 @@ function schedMap(){const d=iso(new Date());let raw="";try{raw=localStorage.getI
 const schedToday=n=>schedMap().get(+n)||new Set();
 function villaStats(s){
   const D={},DN={},WP={};
-  const old=!!s&&(s.dv||1)<2;LEAVES.forEach(u=>{const x=s&&s.leaves&&s.leaves[u.id];const dv=x?+(old&&x.d==DEF1[u.id]?u.def:(x.d??u.def)):u.def;D[u.id]=Number.isFinite(dv)?Math.max(0,Math.min(999,Math.round(dv))):u.def;DN[u.id]=!!(x&&x.done);WP[u.id]=!DN[u.id]&&!!(x&&(x.wip||(x.chk&&Object.keys(x.chk).length)))});
+  const old=!!s&&(s.dv||1)<2;LEAVES.forEach(u=>{const x=s&&s.leaves&&s.leaves[u.id];const dv=x?+(old&&x.d==DEF1[u.id]?u.def:(x.d??u.def)):u.def;D[u.id]=Number.isFinite(dv)?Math.max(0,Math.min(999,Math.round(dv))):u.def;DN[u.id]=!!(x&&x.done)||(u.id==204&&inf204(s,x));WP[u.id]=!DN[u.id]&&!!(x&&(x.wip||(x.chk&&Object.keys(x.chk).length)))});
   {const sn=s&&s.villa||VSN;if(sn!=null)schedToday(sn).forEach(id=>{if(!DN[id])WP[id]=true})}
   let gl=s&&Array.isArray(s.groups)?s.groups:null;
   const seen=new Set(),G=(gl||[]).map(g=>(Array.isArray(g)?g:[]).filter(id=>LEAF[id]&&!seen.has(id)&&seen.add(id))).filter(g=>g.length);
@@ -3460,7 +3460,7 @@ function villaStats(s){
   LEAVES.forEach(u=>{const d=D[u.id];PL[u.id]=d&&PW.length?{s:PW[T[u.id]],e:PW[T[u.id]+d-1]}:null;const x=s&&s.leaves&&s.leaves[u.id];ACT[u.id]=x&&x.done&&x.on&&x.src!="sheet"?new Date(String(x.on).slice(0,10)+"T00:00:00"):null});
   F.forEach(f=>{const pl=PL[f.u.id];f.pl=pl;f.slip=pl?Math.round((f.e-pl.e)/864e5):null});
   const C=[],P=[],N=[];let tot=0,dd=0;
-  LEAVES.forEach(u=>{const d=D[u.id];tot+=d;const e={u,t:T[u.id],d};if(DN[u.id]){dd+=d;C.push(e)}else if(WP[u.id])P.push(e);else N.push(e)});
+  LEAVES.forEach(u=>{if(isMep(u.id))return;const d=D[u.id];tot+=d;const e={u,t:T[u.id],d};if(DN[u.id]){dd+=d;C.push(e)}else if(WP[u.id])P.push(e);else N.push(e)});
   [C,P,N].forEach(a=>a.sort((x,y)=>x.t-y.t||x.u.id-y.u.id));
   const firstOpen=[...P,...N].sort((x,y)=>x.t-y.t||x.u.id-y.u.id)[0];
   const cat=!C.length&&!P.length?0:!firstOpen?5:firstOpen.u.si+1;
@@ -5778,7 +5778,7 @@ function ezPlan(){const base=startDate()>today?startDate():today;const rem=u=>u.
   return{M,tot,base,end:tot?W[tot-1]:null}}
 function ezOrder(){const out=[];GROUPS.forEach(g=>g.forEach(u=>out.push(u)));return out}
 function renderEz(){const box=$("ezp");if(!box)return;const v=villa();const P=ezPlan(),S=schedule();
-  const nd=LEAVES.filter(u=>u.done).length,nw=LEAVES.filter(u=>!u.done&&u.wip).length,ord=ezOrder();
+  const nd=LEAVES.filter(u=>u.done&&!isMep(u.id)).length,nw=LEAVES.filter(u=>!u.done&&u.wip&&!isMep(u.id)).length,ord=ezOrder();
   const ro=!(typeof canEdit=="function"?canEdit("plan"):true);
   const stHtml=SEQ.map(q=>{const L=ord.filter(u=>u.seq===q);const pend=L.filter(u=>!u.done),done=L.length-pend.length;
     const qs=L.map(u=>P.M[u.id]).filter(m=>m&&m.s);const a=qs.length?qs.reduce((m,x)=>x.s<m?x.s:m,qs[0].s):null,b=qs.length?qs.reduce((m,x)=>x.e>m?x.e:m,qs[0].e):null;
@@ -5796,7 +5796,7 @@ function renderEz(){const box=$("ezp");if(!box)return;const v=villa();const P=ez
   box.innerHTML=`<div class="fxin">
    <section class="fxp ezh">
      <div class="ezh1"><span class="vcl">${v?VN(esc(v)):"No villa selected"}</span><h2>${P.end?`Finishes <span class="fig">${fmt(P.end)}</span>`:"All work complete"}</h2>
-       <p>${P.tot?`${plur(P.tot,"working day")} of work left, ${LEAVES.length-nd} activities to go${nw?` (${nw} in progress)`:""}. ${$("sun").checked?"Sundays off.":"Working every day."}`:"Every activity is marked done."}</p></div>
+       <p>${P.tot?`${plur(P.tot,"working day")} of work left, ${CIVN()-nd} activities to go${nw?` (${nw} in progress)`:""}. ${$("sun").checked?"Sundays off.":"Working every day."}`:"Every activity is marked done."}</p></div>
      <div class="ezset">
        <label class="fxf"><span>Work starts (or restarts) on</span><input type="date" class="fxi" id="ezSd" value="${esc($("sd").value)}"${ro?" disabled":""}></label>
        <label class="fxck"><input type="checkbox" id="ezSun"${$("sun").checked?" checked":""}${ro?" disabled":""}> Sundays off</label>
@@ -5840,7 +5840,7 @@ function ezPdf(){const {jsPDF}=window.jspdf;const doc=new jsPDF({orientation:"la
   const lh=pdfLogo(doc,14,10,12);doc.setFont("helvetica","bold");doc.setFontSize(17);doc.setTextColor(...ink);doc.text(`${VN(v||"—")} · Construction plan`,W-14,16,{align:"right"});
   doc.setFont("helvetica","normal");doc.setFontSize(10);doc.setTextColor(...mute);doc.text(`AMR Living Spaces${by?"   ·   Prepared by "+by:""}   ·   Issued ${fmt(new Date())}`,W-14,22,{align:"right"});
   let y=Math.max(30,10+lh+6);doc.setDrawColor(...acc);doc.setLineWidth(.8);doc.line(14,y,W-14,y);y+=5;
-  const nd=LEAVES.filter(u=>u.done).length;const bx=[["Pending work from",fmt(P.base)],["Forecast finish",P.end?fmt(P.end):"Complete"],["Working days left",String(P.tot)],["Activities left",`${LEAVES.length-nd} of ${LEAVES.length}`],["Week",$("sun").checked?"Sundays off":"7 days"]];const bw=(W-28-4*4)/5;
+  const nd=LEAVES.filter(u=>u.done&&!isMep(u.id)).length;const bx=[["Pending work from",fmt(P.base)],["Forecast finish",P.end?fmt(P.end):"Complete"],["Working days left",String(P.tot)],["Activities left",`${CIVN()-nd} of ${CIVN()}`],["Week",$("sun").checked?"Sundays off":"7 days"]];const bw=(W-28-4*4)/5;
   bx.forEach(([l,n],i)=>{const x=14+i*(bw+4);doc.setFillColor(i==1?255:246,i==1?240:248,i==1?232:251);doc.setDrawColor(...(i==1?acc:line));doc.setLineWidth(.3);doc.roundedRect(x,y,bw,15,2.5,2.5,"FD");doc.setTextColor(...mute);doc.setFontSize(8);doc.text(l,x+4,y+5.2);doc.setTextColor(...ink);doc.setFont("helvetica","bold");doc.setFontSize(12.5);doc.text(n,x+4,y+12);doc.setFont("helvetica","normal")});y+=20;
   const body=[];const meta=[];
   SEQ.forEach(q=>{const L=ord.filter(u=>u.seq===q),dn=L.filter(u=>u.done).length;body.push([{content:q.n+(dn?`   ·   ${dn} of ${L.length} done`:""),colSpan:7,styles:{fillColor:[236,240,246],fontStyle:"bold",textColor:ink}}]);meta.push(null);
@@ -7436,7 +7436,7 @@ function renderVst(){const box=$("viewU");if(!box)return;const v=villa(),pm=canE
   const order=GROUPS.flat(),cur=order.find(u=>u.wip&&!u.done)||order.find(u=>!u.done);if(VST.g==null)VST.g=cur?cur.si:0;
   const today0=iso(new Date()),A=new Map(aprAll().filter(r=>r.v==+v).map(r=>[r.leaf,r]));
   const L=LEAVES.filter(u=>(VST.g===""||u.si==VST.g)&&(!VST.f||(VST.f=="wip"?u.wip&&!u.done:VST.f=="todo"?!u.done&&!u.wip:u.done)));
-  const cnt=k=>LEAVES.filter(u=>k=="done"?u.done:k=="wip"?u.wip&&!u.done:!u.done&&!u.wip).length;
+  const cnt=k=>LEAVES.filter(u=>!isMep(u.id)&&(k=="done"?u.done:k=="wip"?u.wip&&!u.done:!u.done&&!u.wip)).length;
   box.innerHTML=`<div class="fxin"><section class="fxp"><div class="wkhd"><div><h2 class="rdh" style="margin:0">${VN(esc(v))} status</h2><p class="fxsm" style="margin:4px 0 0">Mark each activity pending, in progress or completed. Completed work goes to the project manager, who approves it once the checklist is complete.</p></div></div>
     <div class="drk ogk"><div class="drt"><b class="fig">${cnt("done")}</b><span>completed</span></div><div class="drt"><b class="fig">${cnt("wip")}</b><span>in progress</span></div><div class="drt"><b class="fig">${cnt("todo")}</b><span>pending</span></div><div class="drt"><b class="fig">${[...A.values()].filter(r=>r.st=="pend"&&!leafDone(v,r.leaf)).length}</b><span>waiting for approval</span></div></div>
     <div class="dzfl" style="margin-top:12px"><label class="fxf"><span>Stage</span><select class="fxi" id="vsG"><option value="">All stages</option>${SEQ.map(q=>`<option value="${q.i}"${String(VST.g)===String(q.i)?" selected":""}>${esc(q.n)} (${stageLeaves(q).filter(u=>u.done).length}/${stageLeaves(q).length} done)</option>`).join("")}</select></label>
@@ -8267,7 +8267,7 @@ setTimeout(()=>{try{if(localStorage.getItem("ak-nav")=="K"&&view=="L"&&LM!="pm")
 const VPC={};
 function villaPlan(n){n=+n;if(loadedVilla&&+loadedVilla==n){const S=schedule(),o={};LEAVES.forEach(u=>{const m=S.map[u.id];if(m&&m.s)o[u.id]={s:m.s,e:m.e,done:!!u.done,wip:!u.done&&!!(u.wip||Object.keys(u.chk||{}).length)}});return o}
   const s=getState(n);const sig=(s?(s.saved||"")+"|"+(s.start||"")+"|"+(s.skipSun?1:0)+"|"+JSON.stringify(s.pins||{}):"none")+"|"+iso(new Date());if(VPC[n]&&VPC[n].sig==sig)return VPC[n].v;
-  const D={},DN={},WP={},old=!!s&&(s.dv||1)<2;LEAVES.forEach(u=>{const x=s&&s.leaves&&s.leaves[u.id];const dv=x?+(old&&x.d==DEF1[u.id]?u.def:(x.d??u.def)):u.def;D[u.id]=Number.isFinite(dv)?Math.max(0,Math.min(999,Math.round(dv))):u.def;DN[u.id]=!!(x&&x.done);WP[u.id]=!DN[u.id]&&!!(x&&(x.wip||(x.chk&&Object.keys(x.chk).length)))});
+  const D={},DN={},WP={},old=!!s&&(s.dv||1)<2;LEAVES.forEach(u=>{const x=s&&s.leaves&&s.leaves[u.id];const dv=x?+(old&&x.d==DEF1[u.id]?u.def:(x.d??u.def)):u.def;D[u.id]=Number.isFinite(dv)?Math.max(0,Math.min(999,Math.round(dv))):u.def;DN[u.id]=!!(x&&x.done)||(u.id==204&&inf204(s,x));WP[u.id]=!DN[u.id]&&!!(x&&(x.wip||(x.chk&&Object.keys(x.chk).length)))});
   const seen=new Set(),G=((s&&Array.isArray(s.groups))?s.groups:[]).map(g=>(Array.isArray(g)?g:[]).filter(id=>LEAF[id]&&!seen.has(id)&&seen.add(id))).filter(g=>g.length);gFill(G,seen,true);
   const skip=s?!!s.skipSun:true,sd=s&&s.start?new Date(String(s.start).slice(0,10)+"T00:00:00"):null,st=sd&&!isNaN(sd)?sd:today;const PN=(s&&s.pins)||{};
   let mx=0;const T0=G.map(g=>{const p=g.map(id=>!DN[id]&&/^\d{4}-\d\d-\d\d$/.test(PN[id]||"")?PN[id]:null).filter(Boolean).sort()[0];const t0=p?wdIdx(st,new Date(p+"T00:00:00"),skip):mx;mx=Math.max(mx,t0+Math.max(0,...g.map(id=>D[id])));return t0});
@@ -8297,7 +8297,7 @@ schedule=function(){const st=startDate(),skip=$("sun").checked;const D={},DN={},
 for(const k in VPC)delete VPC[k];
 villaPlan=function(n){n=+n;if(loadedVilla&&+loadedVilla==n){const S=schedule(),o={};LEAVES.forEach(u=>{const m=S.map[u.id];if(m&&m.s)o[u.id]={s:m.s,e:m.e,done:!!u.done,wip:!u.done&&!!(u.wip||Object.keys(u.chk||{}).length)}});return o}
   const s=getState(n);const sig=(s?(s.saved||"")+"|"+(s.start||"")+"|"+(s.skipSun?1:0)+"|"+JSON.stringify(s.pins||{}):"none")+"|"+iso(new Date())+"|live";if(VPC[n]&&VPC[n].sig==sig)return VPC[n].v;
-  const D={},DN={},WP={},old=!!s&&(s.dv||1)<2;LEAVES.forEach(u=>{const x=s&&s.leaves&&s.leaves[u.id];const dv=x?+(old&&x.d==DEF1[u.id]?u.def:(x.d??u.def)):u.def;D[u.id]=Number.isFinite(dv)?Math.max(0,Math.min(999,Math.round(dv))):u.def;DN[u.id]=!!(x&&x.done);WP[u.id]=!DN[u.id]&&!!(x&&(x.wip||(x.chk&&Object.keys(x.chk).length)))});
+  const D={},DN={},WP={},old=!!s&&(s.dv||1)<2;LEAVES.forEach(u=>{const x=s&&s.leaves&&s.leaves[u.id];const dv=x?+(old&&x.d==DEF1[u.id]?u.def:(x.d??u.def)):u.def;D[u.id]=Number.isFinite(dv)?Math.max(0,Math.min(999,Math.round(dv))):u.def;DN[u.id]=!!(x&&x.done)||(u.id==204&&inf204(s,x));WP[u.id]=!DN[u.id]&&!!(x&&(x.wip||(x.chk&&Object.keys(x.chk).length)))});
   const seen=new Set(),G=((s&&Array.isArray(s.groups))?s.groups:[]).map(g=>(Array.isArray(g)?g:[]).filter(id=>LEAF[id]&&!seen.has(id)&&seen.add(id))).filter(g=>g.length);gFill(G,seen,true);
   const skip=s?!!s.skipSun:true,sd=s&&s.start?new Date(String(s.start).slice(0,10)+"T00:00:00"):null,st=sd&&!isNaN(sd)?sd:today;
   const {T0,DE,mx}=livePlace(G,D,DN,WP,(s&&s.pins)||{},st,skip);const W=workDays(st,Math.max(mx,1)+1,skip),o={};
@@ -8353,7 +8353,7 @@ function leafSet(n,id,fn){const u=LEAF[id];if(!u)return;const now=new Date().toI
   const k=vkey(String(n));SITE[k]=s;ls.set("amr-planner:"+k,JSON.stringify(s));statsCache[n]=null;if(typeof VPC!="undefined")delete VPC[+n];if(DB){syMark(k);syKick(400)}}
 var leafOf=(n,id)=>{if(loadedVilla&&String(loadedVilla)==String(n))return LEAF[id];const u0=LEAF[id],x=((getState(n)||{}).leaves||{})[id]||{};return Object.assign(Object.create(u0),{chk:x.chk||{},custom:x.custom||[],ph:x.ph||{},done:!!x.done,wip:!!x.wip,ckp:x.ckp||null})};
 // progress: an activity completed with its checklist still pending counts 90% until the checklist is finished
-{const vs=villaStats;villaStats=function(s){const r=vs.apply(this,arguments);try{if(s&&s.leaves&&r&&r.tot){let cut=0;for(const id in s.leaves){const x=s.leaves[id];if(x&&x.done&&x.ckp){const u=LEAF[id];cut+=0.1*(+(x.d??(u&&u.def))||0)}}
+{const vs=villaStats;villaStats=function(s){const r=vs.apply(this,arguments);try{if(s&&s.leaves&&r&&r.tot){let cut=0;for(const id in s.leaves){const x=s.leaves[id];if(x&&x.done&&x.ckp&&!isMep(id)){const u=LEAF[id];cut+=0.1*(+(x.d??(u&&u.def))||0)}}
   if(cut){r.dd=Math.max(0,r.dd-cut);r.pct=Math.round(1000*r.dd/r.tot)/10;r.ckp=Object.values(s.leaves).filter(x=>x&&x.done&&x.ckp).length}}}catch(e){}return r}}
 // close-out photos are needed only for stages of the work that were actually checked (Yes or No), not for all-N/A or not-yet-checked stages
 coPhases=function(u){let it=[];try{it=items(u)}catch(e){}const s=new Set(it.filter(x=>{const v=(u.chk||{})[x.k];return v=="y"||v=="n"}).map(x=>x.ph));return CO.filter(p=>s.has(p))};
@@ -8763,7 +8763,7 @@ setTimeout(()=>{try{ntBadge()}catch(e){}},1500);
 #pn999{font-size:3.2px}
 @media (max-width:640px){.mepp .mepl li{grid-template-columns:1fr}.mepp .mepa{justify-content:flex-start}.dnfm{grid-template-columns:1fr}}`;document.head.appendChild(st)}
 // --- plan sequence: new activities slot in next to the work they belong with, so existing villa plans keep their order ---
-function gComp(){if(gComp.c)return gComp.c;const by=n=>(LEAVES.find(u=>u.n==n)||{}).id;const c={201:by("GF slab with concrete"),202:by("FF slab with concrete"),203:by("2F slab with concrete"),206:by("Wiring & DB frame installation"),207:by("Wiring & DB frame installation"),208:by("Wiring & DB frame installation")};
+function gComp(){if(gComp.c)return gComp.c;const by=n=>(LEAVES.find(u=>u.n==n)||{}).id;const c={201:by("GF slab with concrete"),202:by("FF slab with concrete"),203:by("2F slab with concrete"),205:204,206:by("Wiring & DB frame installation"),207:by("Wiring & DB frame installation"),208:by("Wiring & DB frame installation")};
   for(const k in c)if(!c[k])delete c[k];return gComp.c=c}
 function gFill(G,seen,ids){const C=gComp(),idOf=x=>ids?x:x.id,mk=u=>ids?u.id:u;const find=id=>G.findIndex(g=>g.some(x=>idOf(x)==id));
   LEAVES.forEach((u,i)=>{if(seen.has(u.id)||C[u.id])return;let j=-1;for(let k=i-1;k>=0&&j<0;k--){const p=LEAVES[k];if(seen.has(p.id))j=find(p.id)}G.splice(j+1,0,[mk(u)]);seen.add(u.id)});
@@ -8846,6 +8846,65 @@ function dnForm(r){const ed=!!r,d=ed?r.d:{},v=ed?r.v:(villa()&&PLOTS.includes(+v
   const A=dnAll();const tb=box.querySelector(".dntb");if(!tb)return;const hr=tb.querySelector("thead tr");if(hr&&!hr.querySelector(".dnrow-a"))hr.insertAdjacentHTML("beforeend",`<th class="dnrow-a"></th>`);
   tb.querySelectorAll("tbody tr[data-dni]").forEach(tr=>{if(tr.querySelector(".dnrow-a"))return;const no=(tr.querySelector("td b")||{}).textContent;const v=tr.children[2]&&tr.children[2].textContent.trim();const r=A.find(x=>String(x.d.no)==no&&String(x.v)==v);if(!r)return;
     tr.insertAdjacentHTML("beforeend",`<td class="dnrow-a"><button type="button" class="fxb sm">Edit</button></td>`);tr.querySelector(".dnrow-a button").onclick=e=>{e.stopPropagation();dnForm(r)}})}}
+// ---------- v56: MEP activities are counted separately; site progress and activity counts are civil work only ----------
+function isMep(id){return id==39||id==42||id==201||id==202||id==203||id==205||id==206||id==207||id==208}
+function CIVN(){return LEAVES.filter(u=>!isMep(u.id)).length}
+function mepCount(s){const L=LEAVES.filter(u=>isMep(u.id));let dn=0,wp=0;L.forEach(u=>{const x=s&&s.leaves&&s.leaves[u.id];if(x&&x.done)dn++;else if(x&&(x.wip||(x.chk&&Object.keys(x.chk).length)))wp++});return{n:L.length,done:dn,wip:wp,pct:L.length?Math.round(100*dn/L.length):0}}
+{const vs=villaStats;villaStats=function(s){const r=vs.apply(this,arguments);try{if(r)r.mep=mepCount(s)}catch(e){}return r}}
+{const st=document.createElement("style");st.textContent=`.mepsum{margin:6px 0 0;font-size:12.5px;color:var(--mute)}.mepsum b{color:var(--ink)}`;document.head.appendChild(st)}
+{const rv=renderVst;renderVst=function(){rv.apply(this,arguments);const box=$("viewU");if(!box||$("mepSum"))return;const v=villa();if(!v||!loadedVilla)return;const m=mepCount(snapshot());
+  const h=box.querySelector("h2");if(!h)return;h.insertAdjacentHTML("afterend",`<p class="mepsum" id="mepSum">MEP works (counted separately, not in site progress): <b>${m.done} of ${m.n}</b> completed${m.wip?` · ${m.wip} in progress`:""}</p>`)}}
+// 2F blockwork is new: where 2F or external plastering is already finished, the 2F blockwork was clearly done
+function inf204(s,x){return(!x||(!x.done&&!x.wip&&!(x.chk&&Object.keys(x.chk).length)))&&!!(s&&s.leaves&&((s.leaves[46]||{}).done||(s.leaves[48]||{}).done))}
+{const a0=apply;apply=function(s){a0.apply(this,arguments);try{const u=LEAF[204],x=s&&s.leaves&&s.leaves[204];if(u&&!u.done&&inf204(s,x)){u.done=true;u.src="sheet"}}catch(e){}}}
+// ---------- v57: overview curve against the client's timeline, with actual progress since tracking began ----------
+{const st=document.createElement("style");st.textContent=`
+.dsec>summary .dst{color:var(--ink);background:none;padding:0;border-radius:0;white-space:normal;font-size:inherit;display:inline;font-weight:600}
+.dsec>summary:hover .dst{color:var(--ink)}
+.cliset{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-top:10px}.cliset .fxf{margin:0}.cliset .fxi{min-height:38px}
+.cvleg2 i.ac{background:var(--acc)!important;height:3px}`;document.head.appendChild(st)}
+function cliGet(){let c={};try{c=JSON.parse(localStorage.getItem("ak-client")||"{}")||{}}catch(e){}return{s:c.s||"2025-03-01",e:c.e||"2027-12-31",a:c.a||"2026-10-01"}}
+function cliSave(c){try{localStorage.setItem("ak-client",JSON.stringify(c))}catch(e){}if(DB)DB.doc("meta/client").set({...c,saved:new Date().toISOString()}).catch(()=>{})}
+setTimeout(async()=>{try{if(!DB)return;const d=await DB.doc("meta/client").get();if(d&&d.exists){const x=d.data()||{};if(x.s&&x.e){localStorage.setItem("ak-client",JSON.stringify({s:x.s,e:x.e,a:x.a||"2026-10-01"}));if(view=="O")renderOverview()}}}catch(e){}},4000);
+// the client's programme as an S-curve: slow start, fastest in the middle, slow finish
+{const op=ovPlan;ovPlan=function(a){const c=cliGet(),s=+new Date(c.s+"T00:00:00"),e=+new Date(c.e+"T23:59:59");if(!(e>s))return op.apply(this,arguments);
+  const n=Math.max(2,Math.round((e-s)/864e5)),F=x=>3*x*x-2*x*x*x,ev=[];for(let i=1;i<=n;i++)ev.push([s+i*864e5,F(i/n)-F((i-1)/n)]);return{ev,tot:1,t0:s,client:c}}}
+// actual progress, week by week, since tracking began (work finished earlier counts from the start)
+function actHist(a,now){const c=cliGet(),A=+new Date(c.a+"T00:00:00"),T=+today;let tot=0;const ds=[];
+  a.list.forEach(({n,st})=>{tot+=st.tot||0;const s=getState(n)||(typeof baseState=="function"?baseState(+n):null);(st.C||[]).forEach(e=>{const x=s&&s.leaves&&s.leaves[e.u.id];const on=x&&x.src!="sheet"&&/^\d{4}-\d\d-\d\d/.test(String(x.on||""))?+new Date(String(x.on).slice(0,10)+"T12:00:00"):0;ds.push([on>A?on:0,e.d||0])})});
+  if(!tot||!(T>A))return[];ds.sort((x,y)=>x[0]-y[0]);const out=[];let i=0,sum=0;for(let t=A;t<T;t+=7*864e5){while(i<ds.length&&ds[i][0]<=t){sum+=ds[i][1];i++}out.push([t,100*sum/tot])}
+  const raw=out.length?out[out.length-1][1]:0;const k=raw>0&&now>0?Math.min(1.5,now/Math.max(raw,1e-9)):1;const res=out.map(([t,p])=>[t,Math.min(now,p*(raw>=now?now/raw:1))]);res.push([T,now]);return res}
+ovChart=function(a,P){const box=$("ovchart");if(!box)return;const W=Math.max(280,Math.floor(box.clientWidth)),H=W<520?230:300,mL=40,mR=16,mT=18,mB=28;
+  const PJ=projData(a),now=PJ.now,T=+today;const fc=[[T,now]];PJ.months.forEach((m,i)=>{let d=+mEnd(m.k);if(i==PJ.months.length-1&&a.fin)d=+a.fin;if(d>T)fc.push([d,Math.min(100,m.proj)])});
+  const lastPlan=P.ev.length?P.ev[P.ev.length-1][0]:T;const k0=mkey(new Date(Math.min(P.t0==null?T:P.t0,T))),k1=mkey(new Date(Math.max(lastPlan,fc[fc.length-1][0],T)));
+  const x0=+mdate(k0),x1=+mEnd(k1)+864e5,X=t=>mL+(W-mL-mR)*(t-x0)/(x1-x0),Y=p=>mT+(H-mT-mB)*(1-p/100),f1=v=>(Number.isFinite(v)?v:0).toFixed(1);
+  const pts=[];{let s=0,i=0;const N=Math.min(200,Math.max(40,Math.round(W/5)));for(let j=0;j<=N;j++){const t=x0+(x1-x0)*j/N;while(i<P.ev.length&&P.ev[i][0]<=t){s+=P.ev[i][1];i++}pts.push([t,P.tot?100*s/P.tot:0])}}
+  const path=L=>L.map((p,i)=>(i?"L":"M")+f1(X(p[0]))+" "+f1(Y(p[1]))).join("");const AH=actHist(a,now);
+  const planNow=planAt(P,T+864e5-1),nM=k1-k0+1,step=Math.max(1,Math.ceil(nM/(W<520?4:W<900?6:9)));
+  let g="";[0,25,50,75,100].forEach(p=>{g+=`<line x1="${mL}" x2="${W-mR}" y1="${f1(Y(p))}" y2="${f1(Y(p))}" stroke="var(--line2)" stroke-width="1" fill="none"/><text x="${mL-8}" y="${f1(Y(p)+4)}" text-anchor="end" fill="var(--mute)" font-size="11">${p}%</text>`});
+  for(let k=k0;k<=k1;k++){const x=X(+mdate(k));if(k>k0)g+=`<line x1="${f1(x)}" x2="${f1(x)}" y1="${H-mB}" y2="${H-mB+((k-k0)%step==0?6:3)}" stroke="var(--line)" stroke-width="1" fill="none"/>`;
+    if((k-k0)%step==0&&x<W-mR-34)g+=`<text x="${f1(x+3)}" y="${H-7}" fill="var(--mute)" font-size="11">${mName(k)}${k%12==0||k==k0?" "+String(Math.floor(k/12)).slice(2):""}</text>`}
+  const c=P.client||cliGet(),xA=X(+new Date(c.a+"T00:00:00"));
+  const xT=X(T),yA=Y(now),yP=Y(planNow),right=xT<W-mR-120,dx=right?10:-10,an=right?"start":"end";
+  let la=yA+4,lp=yP+4;if(Math.abs(yA-yP)<15){if(yA<=yP){la=Math.min(yA,yP)-5;lp=Math.max(yA,yP)+14}else{lp=Math.min(yA,yP)-5;la=Math.max(yA,yP)+14}}
+  const gap=now-planNow,gc=Math.abs(gap)<.5?"var(--mute)":gap<0?"var(--bad)":"var(--ok)";
+  box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Client plan ${f1(planNow)}% and actual ${f1(now)}% today, forecast to finish ${a.fin?fmt(a.fin):"now"}">
+    ${g}${xA>mL&&xA<xT?`<rect x="${f1(xA)}" y="${mT}" width="${f1(xT-xA)}" height="${H-mT-mB}" fill="var(--acc)" opacity=".06"/><text x="${f1(xA+4)}" y="${mT+12}" fill="var(--mute)" font-size="10.5">Tracking from ${fmt(new Date(c.a+"T00:00:00"))}</text>`:""}
+    <path d="${path(pts)}" fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-linejoin="round"/>
+    ${AH.length>1?`<path d="${path(AH)}" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`:""}
+    ${fc.length>1?`<path d="${path(fc)}" fill="none" stroke="var(--acc)" stroke-width="2.2" stroke-dasharray="6 4" stroke-linejoin="round"/><circle cx="${f1(X(fc[fc.length-1][0]))}" cy="${f1(Y(fc[fc.length-1][1]))}" r="3.5" fill="var(--acc)"/>`:""}
+    <line x1="${f1(xT)}" x2="${f1(xT)}" y1="${mT-6}" y2="${H-mB}" stroke="var(--mute)" stroke-width="1" stroke-dasharray="2 3" fill="none"/>
+    <text x="${f1(xT)}" y="${mT-9}" text-anchor="middle" fill="var(--mute)" font-size="11" font-weight="600">Today</text>
+    <line x1="${f1(xT)}" x2="${f1(xT)}" y1="${f1(yA)}" y2="${f1(yP)}" stroke="${gc}" stroke-width="3" fill="none"/>
+    <circle cx="${f1(xT)}" cy="${f1(yP)}" r="4.5" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/>
+    <circle cx="${f1(xT)}" cy="${f1(yA)}" r="6" fill="var(--acc)" stroke="var(--panel)" stroke-width="2"/>
+    <text x="${f1(xT+dx)}" y="${f1(la)}" text-anchor="${an}" fill="var(--ink)" font-size="12" font-weight="700" paint-order="stroke" stroke="var(--panel)" stroke-width="4" stroke-linejoin="round">Actual ${f1(now)}%</text>
+    <text x="${f1(xT+dx)}" y="${f1(lp)}" text-anchor="${an}" fill="var(--mute)" font-size="12" font-weight="600" paint-order="stroke" stroke="var(--panel)" stroke-width="4" stroke-linejoin="round">Client plan ${f1(planNow)}%</text></svg>`;
+  const sec=box.closest("section");if(sec){const lg=sec.querySelector(".cvleg2");if(lg)lg.innerHTML=`<span><i></i>Client plan</span><span><i class="ac"></i>Actual</span><span><i class="f"></i>Forecast</span>`;
+    const px=sec.querySelector(".ovx");if(px)px.textContent=`Share of all work complete (MEP works not included). The plain line is the client's programme from ${fmt(new Date(c.s+"T00:00:00"))} to ${fmt(new Date(c.e+"T00:00:00"))}. The solid orange line is actual progress since tracking began on ${fmt(new Date(c.a+"T00:00:00"))}, and the dashed line is the forecast to the finish. Orange below the plain line means the project is behind the client's programme.`;
+    if(canEdit("plan")&&!sec.querySelector(".cliset")){sec.insertAdjacentHTML("beforeend",`<details class="cliset-d"><summary class="fxsm" style="cursor:pointer;margin-top:8px">Client timeline dates</summary><div class="cliset"><label class="fxf"><span>Client start</span><input type="date" class="fxi" id="clS" value="${c.s}"></label><label class="fxf"><span>Client finish</span><input type="date" class="fxi" id="clE" value="${c.e}"></label><label class="fxf"><span>Tracking began</span><input type="date" class="fxi" id="clA" value="${c.a}"></label><button type="button" class="fxb pri" id="clGo">Save</button></div></details>`);
+      $("clGo").onclick=()=>{const n={s:$("clS").value,e:$("clE").value,a:$("clA").value};if(!n.s||!n.e||n.e<=n.s)return;cliSave(n);renderOverview()}}}
+  const lg=$("ovleg");if(lg)lg.innerHTML=`<span><i></i>Client plan, complete <b>${fmt(new Date(c.e+"T00:00:00"))}</b></span><span><i class="fc"></i>Forecast${a.fin?`, complete <b>${fmt(a.fin)}</b>`:""}</span><span><i class="dot"></i>Actual today <b>${f1(now)}%</b></span>`}
 // installed app: register the offline cache
 if(window.AKAPP&&"serviceWorker" in navigator&&(location.protocol=="https:"||location.hostname=="localhost")){navigator.serviceWorker.register("sw.js").catch(()=>{})}
 
