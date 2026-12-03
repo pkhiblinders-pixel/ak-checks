@@ -8905,6 +8905,35 @@ ovChart=function(a,P){const box=$("ovchart");if(!box)return;const W=Math.max(280
     if(canEdit("plan")&&!sec.querySelector(".cliset")){sec.insertAdjacentHTML("beforeend",`<details class="cliset-d"><summary class="fxsm" style="cursor:pointer;margin-top:8px">Client timeline dates</summary><div class="cliset"><label class="fxf"><span>Client start</span><input type="date" class="fxi" id="clS" value="${c.s}"></label><label class="fxf"><span>Client finish</span><input type="date" class="fxi" id="clE" value="${c.e}"></label><label class="fxf"><span>Tracking began</span><input type="date" class="fxi" id="clA" value="${c.a}"></label><button type="button" class="fxb pri" id="clGo">Save</button></div></details>`);
       $("clGo").onclick=()=>{const n={s:$("clS").value,e:$("clE").value,a:$("clA").value};if(!n.s||!n.e||n.e<=n.s)return;cliSave(n);renderOverview()}}}
   const lg=$("ovleg");if(lg)lg.innerHTML=`<span><i></i>Client plan, complete <b>${fmt(new Date(c.e+"T00:00:00"))}</b></span><span><i class="fc"></i>Forecast${a.fin?`, complete <b>${fmt(a.fin)}</b>`:""}</span><span><i class="dot"></i>Actual today <b>${f1(now)}%</b></span>`}
+// ---------- v58: client plan straight-line by default; actual pace since tracking; verdict on pace and finish date ----------
+{const st=document.createElement("style");st.textContent=`.opace{margin:8px 0 0;font-size:13px;color:var(--mute)}.opace b{color:var(--ink)}`;document.head.appendChild(st)}
+cliGet=function(){let c={};try{c=JSON.parse(localStorage.getItem("ak-client")||"{}")||{}}catch(e){}return{s:c.s||"2025-03-01",e:c.e||"2027-12-31",a:c.a||"2026-10-01",sh:c.sh||"lin",b:c.b??""}};
+{const op=ovPlan;ovPlan=function(a){const c=cliGet(),s=+new Date(c.s+"T00:00:00"),e=+new Date(c.e+"T23:59:59");if(!(e>s))return op.apply(this,arguments);
+  const n=Math.max(2,Math.round((e-s)/864e5)),F=c.sh=="s"?(x=>3*x*x-2*x*x*x):(x=>x),ev=[];for(let i=1;i<=n;i++)ev.push([s+i*864e5,F(i/n)-F((i-1)/n)]);return{ev,tot:1,t0:s,client:c}}}
+// actual history: work finished before tracking, or brought in with the first status-sheet import, is the starting point; later completions show the pace
+actHist=function(a,now){const c=cliGet(),A=+new Date(c.a+"T00:00:00"),T=+today;let tot=0;const ds=[];
+  a.list.forEach(({n,st})=>{tot+=st.tot||0;const s=getState(n)||(typeof baseState=="function"?baseState(+n):null);(st.C||[]).forEach(e=>{const x=s&&s.leaves&&s.leaves[e.u.id];const on=x&&/^\d{4}-\d\d-\d\d/.test(String(x.on||""))?String(x.on).slice(0,10):"";ds.push([on,e.d||0])})});
+  if(!tot||!(T>A))return[];const ai=c.a;const byDay={};let doneW=0;ds.forEach(([d,w])=>{doneW+=w;if(d&&d>ai)byDay[d]=(byDay[d]||0)+w});
+  const days=Object.keys(byDay).sort();let cut=ai;for(const d of days){if(byDay[d]>=0.1*doneW){cut=d;break}if(d>iso(new Date(A+21*864e5)))break}
+  const pts=[];let base=0;const later=[];ds.forEach(([d,w])=>{if(!d||d<=cut)base+=w;else later.push([+new Date(d+"T12:00:00"),w])});later.sort((x,y)=>x[0]-y[0]);
+  let sum=base,i=0;for(let t=A;t<T;t+=7*864e5){while(i<later.length&&later[i][0]<=t){sum+=later[i][1];i++}pts.push([t,100*sum/tot])}pts.push([T,100*doneW/tot]);
+  const p0=pts[0][1],pE=pts[pts.length-1][1];const b=c.b!==""&&Number.isFinite(+c.b)?Math.max(0,Math.min(now,+c.b)):p0;
+  return pts.map(([t,p])=>[t,pE>p0?b+(p-p0)*(now-b)/(pE-p0):b+(now-b)*(t-A)/Math.max(1,T-A)])};
+function paceInfo(a,now){const c=cliGet(),A=+new Date(c.a+"T00:00:00"),E=+new Date(c.e+"T23:59:59"),T=+today;const H=actHist(a,now);const b=H.length?H[0][1]:now;
+  const mo=Math.max(.25,(T-A)/(30.44*864e5)),left=Math.max(.25,(E-T)/(30.44*864e5));const pace=(now-b)/mo,need=(100-now)/left;
+  const pf=pace>0.05?new Date(T+(100-now)/pace*30.44*864e5):null;return{c,b,pace,need,fin:a.fin,pf,end:new Date(E),early:pf?Math.round((E-+pf)/(30.44*864e5)):null}}
+{const ro=renderOverview;renderOverview=function(){ro.apply(this,arguments);try{if(!OVA)return;const a=OVA.a,now=projData(a).now,P=OVA.P,pn=planAt(P,+today+864e5-1),I=paceInfo(a,now);
+  const hero=document.querySelector("#ov .ohero .ohl");if(!hero)return;const p=hero.querySelector("p:not(.cap)"),v=hero.querySelector(".verdict");
+  const f=x=>(Math.round(x*10)/10).toFixed(1);const onTime=I.pf&&+I.pf<=+I.end;const fast=I.pace>=I.need;
+  if(v){v.className="verdict v-"+(onTime||fast?"ok":I.pace>=I.need*.8?"warn":"bad");v.textContent=onTime?(I.early>0?`On pace to finish ${I.early} month${I.early>1?"s":""} early`:"On pace for the client's date"):I.pf?`At this pace: finish ${fmt(I.pf)}`:"Behind the client's programme"}
+  if(p&&!hero.querySelector(".opace")){p.insertAdjacentHTML("afterend",`<p class="opace">Since ${fmt(new Date(I.c.a+"T00:00:00"))}: <b>${f(I.pace)} points a month</b> (from ${f(I.b)}% to ${f(now)}%). Needed to finish by ${fmt(I.end)}: <b>${f(I.need)} a month</b>.${I.pf?` At this pace the work finishes around <b>${fmt(I.pf)}</b>.`:""}${I.fin?` Planner forecast: ${fmt(I.fin)}.`:""}</p>`);
+    p.innerHTML=p.innerHTML.replace(/the plan of (\d+)%/,`the client's plan to date (${pn.toFixed(0)}%)`).replace(/Exactly on the plan/,"Exactly on the client's plan")}}catch(e){}}}
+// settings: curve shape and starting progress
+{const oc=ovChart;ovChart=function(a,P){oc.apply(this,arguments);try{const sec=$("ovchart").closest("section");const box=sec&&sec.querySelector(".cliset");if(!box||$("clSh"))return;const c=cliGet();
+  box.querySelector("#clGo").insertAdjacentHTML("beforebegin",`<label class="fxf"><span>Client plan shape</span><select class="fxi" id="clSh"><option value="lin"${c.sh=="lin"?" selected":""}>Straight line (even pace)</option><option value="s"${c.sh=="s"?" selected":""}>S-curve (slow start and finish)</option></select></label><label class="fxf"><span>Progress when tracking began (%)</span><input type="number" min="0" max="100" step="0.1" class="fxi" id="clB" value="${c.b}" placeholder="worked out"></label>`);
+  $("clGo").onclick=()=>{const n={s:$("clS").value,e:$("clE").value,a:$("clA").value,sh:$("clSh").value,b:$("clB").value};if(!n.s||!n.e||n.e<=n.s)return;cliSave(n);renderOverview()};
+  const px=sec.querySelector(".ovx");if(px)px.textContent+=c.sh=="s"?" The client plan is drawn as an S-curve.":" The client plan assumes an even pace from start to finish."}catch(e){}}}
+setTimeout(async()=>{try{if(!DB)return;const d=await DB.doc("meta/client").get();if(d&&d.exists){const x=d.data()||{};if(x.s&&x.e){localStorage.setItem("ak-client",JSON.stringify({s:x.s,e:x.e,a:x.a||"2026-10-01",sh:x.sh||"lin",b:x.b??""}));if(view=="O")renderOverview()}}}catch(e){}},4500);
 // installed app: register the offline cache
 if(window.AKAPP&&"serviceWorker" in navigator&&(location.protocol=="https:"||location.hostname=="localhost")){navigator.serviceWorker.register("sw.js").catch(()=>{})}
 
