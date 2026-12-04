@@ -8934,6 +8934,291 @@ function paceInfo(a,now){const c=cliGet(),A=+new Date(c.a+"T00:00:00"),E=+new Da
   $("clGo").onclick=()=>{const n={s:$("clS").value,e:$("clE").value,a:$("clA").value,sh:$("clSh").value,b:$("clB").value};if(!n.s||!n.e||n.e<=n.s)return;cliSave(n);renderOverview()};
   const px=sec.querySelector(".ovx");if(px)px.textContent+=c.sh=="s"?" The client plan is drawn as an S-curve.":" The client plan assumes an even pace from start to finish."}catch(e){}}}
 setTimeout(async()=>{try{if(!DB)return;const d=await DB.doc("meta/client").get();if(d&&d.exists){const x=d.data()||{};if(x.s&&x.e){localStorage.setItem("ak-client",JSON.stringify({s:x.s,e:x.e,a:x.a||"2026-10-01",sh:x.sh||"lin",b:x.b??""}));if(view=="O")renderOverview()}}}catch(e){}},4500);
+// ---------- v59: fluid feel — instant press feedback, sheets you can drag away, springs, accessibility preferences ----------
+{const st=document.createElement("style");st.textContent=`
+html{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+/* press feedback on touch-down, instant */
+:where(button,.fxb,.btn,.hbtn,[role=tab],.mtile,.vmore,summary,a.qcl):active:not(:disabled){scale:.97;transition:scale 90ms ease-out}
+:where(button,.fxb,.btn,.hbtn,[role=tab],.mtile,.vmore,summary,a.qcl){transition:scale 220ms cubic-bezier(.2,.9,.3,1)}
+/* type: tighter tracking as size grows, steady figures in numbers */
+.fig,h1,.ohl .fig{letter-spacing:-.02em;font-optical-sizing:auto}
+.fig,table td,.qtab td,.dntb td,.kpi b{font-variant-numeric:tabular-nums}
+/* finger-sized targets */
+@media (pointer:coarse){.fxlnk{min-height:36px;padding-block:8px}.fxb.sm{min-height:38px}}
+.qtyp input{width:100%;min-width:0}
+/* sheets: anchored to the bottom on phones, with a grabber */
+.sgrab{display:none}
+@media (max-width:700px){
+ .fxdlg{align-items:flex-end!important;padding:0!important}
+ .fxdlg>.fxbox{width:100%!important;max-width:none!important;border-radius:24px 24px 0 0!important;max-height:88dvh!important;padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))!important;will-change:transform}
+ .fxdlg .sgrab{display:block;width:38px;height:5px;border-radius:3px;background:var(--line);margin:-6px auto 8px;flex:none}
+ .fxdlg .fxbh{touch-action:none;cursor:grab}
+}
+/* accessibility preferences */
+@media (prefers-reduced-transparency:reduce){.gls,.fxbox,.rail,.fva{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.gls,.fxbox,.rail{background:var(--panel)!important}.fva{background:color-mix(in srgb,var(--base) 85%,transparent)!important}}
+@media (prefers-contrast:more){.gls,.fxbox,.fxb,.btn,.hbtn,input,select,textarea{border:1px solid var(--ink)!important}:root{--mute:var(--ink)}}
+@media (prefers-reduced-motion:reduce){:where(button,.fxb,.btn,.hbtn,[role=tab]):active{scale:none}}`;document.head.appendChild(st)}
+// rail: on phones keep five tabs + "More" in every mode (the planner mode showed all eleven squeezed together)
+{const rf=railFit;railFit=function(){const q=QC;try{if(innerWidth<=900)QC=true;rf.apply(this,arguments)}finally{QC=q}}}
+{const sv=setView;setView=function(){const r=sv.apply(this,arguments);try{railFit()}catch(e){}return r}}
+setTimeout(()=>{try{railFit()}catch(e){}},300);
+// ---- springs (Apple's damping + response), interruptible: always start from the value on screen ----
+const RM=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
+function spring(o){let x=o.from,v=o.velocity||0,raf=0,last=0,stop=false;const k=Math.pow(2*Math.PI/o.response,2),c=4*Math.PI*o.damping/o.response;
+  const step=t=>{if(stop)return;const dt=Math.min(.032,last?(t-last)/1000:1/60);last=t;const a=-k*(x-o.to)-c*v;v+=a*dt;x+=v*dt;o.update(x);
+    if(Math.abs(x-o.to)<1&&Math.abs(v)<20){o.update(o.to);o.done&&o.done();return}raf=requestAnimationFrame(step)};raf=requestAnimationFrame(step);
+  return{stop(){stop=true;cancelAnimationFrame(raf)},get value(){return x},get velocity(){return v}}}
+const project=(v,d=.998)=>(v/1000)*d/(1-d);
+const rubber=(o,dim,c=.55)=>(o*dim*c)/(dim+c*Math.abs(o));
+// ---- the dialog becomes a fluid sheet ----
+const SH={a:null,y:0,closing:false};
+function shBox(){const d=$("fxDlg");return d&&d.querySelector(".fxbox")}
+function shSet(y){const b=shBox(),d=$("fxDlg");if(!b)return;SH.y=y;b.style.transform=`translate3d(0,${y}px,0)`;const h=b.offsetHeight||1;d.style.backgroundColor="";d.style.setProperty("--shp",String(Math.max(0,1-y/h)));d.style.opacity=String(.6+.4*Math.max(0,Math.min(1,1-y/h)))}
+const phone=()=>innerWidth<=700;
+function shEnter(){const b=shBox(),d=$("fxDlg");if(!b)return;if(SH.a)SH.a.stop();SH.closing=false;
+  if(RM()){b.style.transform="";d.style.opacity="";return}
+  if(phone()){const h=b.offsetHeight;shSet(h);SH.a=spring({from:h,to:0,damping:1,response:.38,update:shSet,done:()=>{b.style.transform="";d.style.opacity=""}})}
+  else{b.style.transformOrigin="50% 0";let s0=.96;SH.a=spring({from:0,to:1,damping:1,response:.3,update:p=>{b.style.transform=`scale(${s0+(1-s0)*p})`;b.style.opacity=String(Math.min(1,p*1.4));d.style.opacity=String(Math.min(1,p*1.6))},done:()=>{b.style.transform="";b.style.opacity="";d.style.opacity=""}})}}
+const HID=Object.getOwnPropertyDescriptor(HTMLElement.prototype,"hidden");
+function shClose(vel){const d=$("fxDlg"),b=shBox();if(!d||d.hidden)return;if(SH.a)SH.a.stop();
+  const real=()=>{SH.closing=false;HID.set.call(d,true);if(b){b.style.transform="";b.style.opacity=""}d.style.opacity=""};
+  if(RM()||!b){real();return}SH.closing=true;
+  if(phone()){const h=b.offsetHeight+40;SH.a=spring({from:SH.y||0,to:h,velocity:vel||0,damping:1,response:.32,update:shSet,done:real})}
+  else{SH.a=spring({from:1,to:0,damping:1,response:.22,update:p=>{b.style.transform=`scale(${.97+.03*p})`;b.style.opacity=String(p);d.style.opacity=String(p)},done:real})}}
+function shWire(d){if(d.__sh)return;d.__sh=1;
+  Object.defineProperty(d,"hidden",{configurable:true,get(){return SH.closing||HID.get.call(d)},set(v){if(v){if(!HID.get.call(d))shClose(0)}else{if(SH.a)SH.a.stop();SH.closing=false;HID.set.call(d,false)}}});
+  // drag the sheet down to dismiss: 1:1 with the finger, rubber-band upwards, momentum decides
+  let drag=null;
+  d.addEventListener("pointerdown",e=>{if(!phone())return;const b=shBox();if(!b||!b.contains(e.target))return;const onHead=e.target.closest(".fxbh,.sgrab");if(!onHead&&!(b.scrollTop<=0))return;if(e.target.closest("button,input,select,textarea,a,label,[data-x]"))return;
+    if(SH.a){SH.a.stop();SH.a=null;SH.closing=false}drag={id:e.pointerId,y0:e.clientY,base:SH.y||0,hist:[[e.timeStamp,e.clientY]],on:onHead,live:false,b}},{passive:true});
+  d.addEventListener("pointermove",e=>{if(!drag||e.pointerId!=drag.id)return;const dy=e.clientY-drag.y0;
+    if(!drag.live){if(Math.abs(dy)<8)return;if(dy<0&&!drag.on){drag=null;return}if(!drag.on&&drag.b.scrollTop>0){drag=null;return}drag.live=true;try{d.setPointerCapture(e.pointerId)}catch(x){}}
+    e.preventDefault();drag.hist.push([e.timeStamp,e.clientY]);if(drag.hist.length>6)drag.hist.shift();let y=drag.base+dy;if(y<0)y=rubber(y,drag.b.offsetHeight);shSet(y)});
+  const end=e=>{if(!drag||e.pointerId!=drag.id)return;const D=drag;drag=null;if(!D.live)return;SH.noclick=Date.now();D.hist.push([e.timeStamp,e.clientY]);const h=D.hist.filter(q=>e.timeStamp-q[0]<=100),a=h[0],z=h[h.length-1];const v=z[0]>a[0]?(z[1]-a[1])/((z[0]-a[0])/1000):0;
+    const H=D.b.offsetHeight,proj=SH.y+project(v);if(proj>H*.45||v>900)shClose(v);else SH.a=spring({from:SH.y,to:0,velocity:v,damping:v<-300?.8:1,response:.34,update:shSet,done:()=>{D.b.style.transform="";$("fxDlg").style.opacity=""}})};
+  d.addEventListener("click",e=>{if(SH.noclick&&Date.now()-SH.noclick<400){e.stopImmediatePropagation();e.preventDefault();SH.noclick=0}},true);
+  d.addEventListener("pointerup",end);d.addEventListener("pointercancel",end)}
+{const fd=fxDialog;fxDialog=function(){const was=$("fxDlg")&&!HID.get.call($("fxDlg"))&&!SH.closing;const d=fd.apply(this,arguments);try{shWire(d);const b=d.querySelector(".fxbox");if(b&&!b.querySelector(".sgrab"))b.insertAdjacentHTML("afterbegin",`<div class="sgrab" aria-hidden="true"></div>`);
+  if(!was)shEnter();else if(b){b.style.transform="";b.style.opacity=""}}catch(e){}return d}}
+// ---- haptic tick for meaningful commits (Android), never for routine taps ----
+const tick=()=>{try{if(!RM()&&navigator.vibrate)navigator.vibrate(8)}catch(e){}};
+{const f=pmFinish;pmFinish=function(){tick();return f.apply(this,arguments)}}
+{const f=pmSendBack;pmSendBack=function(){tick();return f.apply(this,arguments)}}
+{const f=aprAdd;aprAdd=function(){const r=f.apply(this,arguments);tick();return r}}
+// ---------- v60: Liquid Glass redesign — glass is for the controls that float above the work; content stays calm and legible ----------
+document.documentElement.classList.add("lq");
+{const st=document.createElement("style");st.id="lqcss";st.textContent=`
+html.lq{--font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Inter","Segoe UI",system-ui,Roboto,Arial,sans-serif;
+ --lqBase:#eef2f8;--lqW1:rgba(120,170,255,.55);--lqW2:rgba(255,178,140,.50);--lqW3:rgba(120,220,200,.45);--lqW4:rgba(190,160,255,.45);
+ --card:rgba(255,255,255,.70);--cardB:rgba(255,255,255,.75);--cardSh:0 1px 1px rgba(16,24,40,.04),0 14px 34px -16px rgba(30,50,90,.22);
+ --glass:rgba(255,255,255,.22);--glassHi:rgba(255,255,255,.95);--glassRim:rgba(255,255,255,.65);--glassLo:rgba(255,255,255,.30);--glassSh:0 10px 28px -10px rgba(20,32,64,.32),0 1px 2px rgba(20,32,64,.08);
+ --lens:rgba(255,255,255,.62);--lensRim:rgba(255,255,255,.95);--tintPri:color-mix(in srgb,var(--acc) 84%,transparent);--well:rgba(15,28,46,.055);--line:rgba(15,28,46,.10)}
+@media (prefers-color-scheme:dark){html.lq:not([data-theme="light"]){--lqBase:#04060b;--lqW1:rgba(40,90,220,.42);--lqW2:rgba(220,96,40,.30);--lqW3:rgba(20,150,140,.30);--lqW4:rgba(110,70,210,.34);
+ --card:rgba(20,25,36,.66);--cardB:rgba(255,255,255,.08);--cardSh:0 1px 1px rgba(0,0,0,.3),0 18px 40px -18px rgba(0,0,0,.7);
+ --glass:rgba(255,255,255,.07);--glassHi:rgba(255,255,255,.45);--glassRim:rgba(255,255,255,.20);--glassLo:rgba(255,255,255,.08);--glassSh:0 12px 30px -10px rgba(0,0,0,.65),0 1px 2px rgba(0,0,0,.4);
+ --lens:rgba(255,255,255,.17);--lensRim:rgba(255,255,255,.42);--well:rgba(255,255,255,.07);--line:rgba(255,255,255,.12)}}
+html.lq[data-theme="dark"]{--lqBase:#04060b;--lqW1:rgba(40,90,220,.42);--lqW2:rgba(220,96,40,.30);--lqW3:rgba(20,150,140,.30);--lqW4:rgba(110,70,210,.34);
+ --card:rgba(20,25,36,.66);--cardB:rgba(255,255,255,.08);--cardSh:0 1px 1px rgba(0,0,0,.3),0 18px 40px -18px rgba(0,0,0,.7);
+ --glass:rgba(255,255,255,.07);--glassHi:rgba(255,255,255,.45);--glassRim:rgba(255,255,255,.20);--glassLo:rgba(255,255,255,.08);--glassSh:0 12px 30px -10px rgba(0,0,0,.65),0 1px 2px rgba(0,0,0,.4);
+ --lens:rgba(255,255,255,.17);--lensRim:rgba(255,255,255,.42);--well:rgba(255,255,255,.07);--line:rgba(255,255,255,.12)}
+/* wallpaper: a soft colour field for the glass to bend, no engineering grid */
+html.lq body{background:radial-gradient(1100px 800px at 0% -10%,var(--lqW1),transparent 60%),radial-gradient(900px 700px at 105% 0%,var(--lqW2),transparent 58%),radial-gradient(1000px 800px at 90% 110%,var(--lqW3),transparent 60%),radial-gradient(900px 760px at -5% 105%,var(--lqW4),transparent 60%),var(--lqBase)!important;background-attachment:fixed!important}
+html.lq .app{background:none!important}html.lq .app::before,html.lq .app::after{display:none!important}
+html.lq body,html.lq .app{font-family:var(--font)}
+/* content layer: calm, legible surfaces */
+html.lq :is(.gls,.ovb,.okp,.fxp,.smain,.sside,.side,.main,.cnav,.cmain>.pane,#viewW>.pane,#viewD>.pane,.qv0,#ovDash .sside):not(.rail):not(.top):not(.fxbox){
+ background:var(--card)!important;border:.5px solid var(--cardB)!important;box-shadow:var(--cardSh)!important;-webkit-backdrop-filter:blur(30px) saturate(150%)!important;backdrop-filter:blur(30px) saturate(150%)!important}
+html.lq .ohero{border-radius:34px!important}
+/* the glass material, for controls only */
+html.lq :is(.rail,.lqg,.hbtn,.sypill,.fxbox,.vmore,.qcl){
+ background:linear-gradient(180deg,var(--glassLo),transparent 55%),var(--glass)!important;border:0!important;
+ box-shadow:inset 0 0 0 .6px var(--glassRim),inset 0 1.2px .5px var(--glassHi),inset 0 -1px 1px var(--glassLo),var(--glassSh)!important;
+ -webkit-backdrop-filter:blur(16px) saturate(190%) brightness(1.04)!important;backdrop-filter:blur(16px) saturate(190%) brightness(1.04)!important}
+html.lq.lgon :is(.rail,.hbtn,.sypill){-webkit-backdrop-filter:url(#lgf) blur(3px) saturate(190%) brightness(1.05)!important;backdrop-filter:url(#lgf) blur(3px) saturate(190%) brightness(1.05)!important}
+html.lq .fxbox{border-radius:34px!important}
+@media (max-width:700px){html.lq .fxdlg>.fxbox{border-radius:34px 34px 0 0!important}}
+/* header: a large title sitting on the content, actions in floating glass */
+html.lq .top{background:transparent!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html.lq .top::before{content:"";position:absolute;inset:-10px -10px -18px;z-index:-1;pointer-events:none;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+ -webkit-mask:linear-gradient(#000 55%,transparent);mask:linear-gradient(#000 55%,transparent);opacity:var(--edge,0);transition:opacity .2s}
+html.lq .top h1,html.lq .top .ttl,html.lq .top b.pgt{letter-spacing:-.025em}
+html.lq .hbtn{color:var(--ink)!important}
+html.lq :is(.hpri,.fxb.pri,.btn.pri){background:linear-gradient(180deg,rgba(255,255,255,.22),transparent 60%),var(--tintPri)!important;color:#fff!important;border:0!important;
+ box-shadow:inset 0 0 0 .6px rgba(255,255,255,.35),inset 0 1.2px .5px rgba(255,255,255,.55),0 10px 24px -10px color-mix(in srgb,var(--acc) 70%,transparent)!important;-webkit-backdrop-filter:blur(12px) saturate(180%);backdrop-filter:blur(12px) saturate(180%)}
+/* ordinary buttons: clear glass capsules */
+html.lq :is(.fxb,.btn):not(.pri):not(.bad){background:linear-gradient(180deg,var(--glassLo),transparent 60%),var(--well)!important;border:0!important;border-radius:999px!important;
+ box-shadow:inset 0 0 0 .6px var(--glassRim),inset 0 1px .5px var(--glassHi)!important}
+html.lq .fxb.bad{border-radius:999px!important}
+/* segmented controls: glass track, selected item is a lens */
+html.lq :is(.dtabs,.views:not(.rail .views),.qtabs,.vsseg,.ppaint,.aptabs,.trdb){background:var(--well)!important;border:0!important;border-radius:999px!important;padding:3px!important;box-shadow:inset 0 0 0 .6px var(--line)!important;gap:2px!important}
+html.lq :is(.dtabs,.qtabs,.aptabs,.trdb) :is(button,[role=tab]){background:transparent!important;border:0!important;border-radius:999px!important;color:var(--mute)!important;box-shadow:none!important}
+html.lq :is(.dtabs,.qtabs,.aptabs,.trdb) :is(button,[role=tab])[aria-selected="true"]{background:var(--lens)!important;color:var(--ink)!important;
+ box-shadow:inset 0 0 0 .6px var(--lensRim),inset 0 1.2px .5px var(--glassHi),0 4px 12px -4px rgba(0,0,0,.25)!important}
+html.lq .qtabs{margin:12px 16px 4px!important;width:max-content;max-width:calc(100% - 32px)}html.lq .qtabs button[aria-selected="true"]::after{display:none!important}
+html.lq .trdb b{padding:0 6px 0 10px;align-self:center}
+/* navigation: floating glass, the active tab sits under a sliding lens */
+html.lq .rail .views{position:relative;background:none!important;box-shadow:none!important}
+html.lq .rail [role=tab],html.lq .rail .vmore{position:relative;z-index:1;background:none!important;box-shadow:none!important;border:0!important}
+html.lq .rail [role=tab][aria-selected="true"],html.lq .rail .vmore[aria-selected="true"]{background:none!important;color:var(--ink)!important}
+html.lq .rail [role=tab][aria-selected="true"] svg{stroke:var(--acc)}
+html.lq .lqlens{position:absolute;left:0;top:0;z-index:0;border-radius:999px;pointer-events:none;background:var(--lens);
+ box-shadow:inset 0 0 0 .6px var(--lensRim),inset 0 1.2px .5px var(--glassHi),inset 0 -1px 1px var(--glassLo),0 6px 16px -6px rgba(0,0,0,.28);will-change:transform,width,height}
+@media (min-width:901px){html.lq .rail{border-radius:36px!important;margin:14px 0 14px 14px}}
+@media (max-width:900px){
+ html.lq .rail{left:12px!important;right:12px!important;bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;border-radius:999px!important;padding:6px!important;transition:transform .45s cubic-bezier(.2,.9,.25,1),padding .3s}
+ html.lq .rail .views{width:100%}
+ html.lq .rail [role=tab],html.lq .rail .vmore{border-radius:999px!important}
+ html.lq .rail .qcl{display:none!important}
+ html.lq.lqmin .rail{transform:scale(.88) translateY(8px)}
+ html.lq.lqmin .rail [role=tab] span,html.lq.lqmin .rail .vmore{font-size:0!important}
+}
+/* sheets and dialogs: concentric corners */
+html.lq .fxbox :is(.fxp,.apr,.ntl li,.mepl li,.qrm){border-radius:22px!important}
+html.lq .fva{background:color-mix(in srgb,var(--lqBase) 30%,transparent)!important}
+/* type: SF-style hierarchy */
+html.lq .fig{font-stretch:100%!important;font-weight:700!important;letter-spacing:-.035em!important}
+html.lq :is(h1,h2){letter-spacing:-.02em;font-stretch:100%}
+/* accessibility */
+@media (prefers-reduced-transparency:reduce){html.lq :is(.rail,.lqg,.hbtn,.sypill,.fxbox,.gls,.ovb,.okp,.fxp){-webkit-backdrop-filter:none!important;backdrop-filter:none!important}html.lq :is(.rail,.fxbox,.hbtn,.sypill){background:var(--solid)!important}html.lq :is(.gls,.ovb,.okp,.fxp){background:var(--solid)!important}}
+@media (prefers-contrast:more){html.lq :is(.rail,.hbtn,.fxb,.btn,.fxbox,.gls,.ovb,.okp,.fxp){box-shadow:inset 0 0 0 1.5px var(--ink)!important}}
+@media (prefers-reduced-motion:reduce){html.lq .rail{transition:none!important}}`;document.head.appendChild(st)}
+// sliding lens under the active tab: springs from wherever it is now, so quick taps never jump
+{let lens=null,anim=[];const place=(instant)=>{const views=document.querySelector(".rail .views");if(!views)return;if(!lens||!views.contains(lens)){lens=document.createElement("span");lens.className="lqlens";lens.setAttribute("aria-hidden","true");views.prepend(lens);instant=true}
+  const act=views.querySelector('[role=tab][aria-selected="true"]:not(.inmore)')||($("vMore")&&$("vMore").getAttribute("aria-selected")=="true"?$("vMore"):null);
+  if(!act||act.offsetParent===null){lens.style.opacity="0";return}lens.style.opacity="1";const vr=views.getBoundingClientRect(),r=act.getBoundingClientRect();
+  const T={x:r.left-vr.left,y:r.top-vr.top,w:r.width,h:r.height};const cur=lens.__p||T;anim.forEach(a=>a.stop());anim=[];
+  const apply=p=>{lens.__p=p;lens.style.transform=`translate3d(${p.x}px,${p.y}px,0)`;lens.style.width=p.w+"px";lens.style.height=p.h+"px"};
+  if(instant||RM()||!lens.__p){apply(T);return}const p={...cur};["x","y","w","h"].forEach(k=>anim.push(spring({from:cur[k],to:T[k],damping:.86,response:.42,update:v=>{p[k]=v;apply(p)}})))};
+  const sv=setView;setView=function(){const r=sv.apply(this,arguments);requestAnimationFrame(()=>place(false));return r};
+  addEventListener("resize",()=>place(true));setTimeout(()=>place(true),400);setTimeout(()=>place(true),1500);window.lqPlace=place}
+// the tab bar shrinks while you scroll down through work and grows back when you scroll up
+{let last=0,acc=0;document.addEventListener("scroll",e=>{if(innerWidth>900)return;const t=e.target===document?document.scrollingElement:e.target;if(!t||t.closest&&t.closest(".fxdlg"))return;const y=t.scrollTop||0;const d=y-last;last=y;acc=Math.sign(d)==Math.sign(acc)?acc+d:d;
+  const top=document.querySelector(".top");if(top)top.style.setProperty("--edge",y>8?"1":"0");
+  if(acc>24&&y>80)document.documentElement.classList.add("lqmin");else if(acc<-16||y<40)document.documentElement.classList.remove("lqmin")},{capture:true,passive:true})}
+// ---------- v61: premium type system (display / text / rounded numbers) and continuous "squircle" corners ----------
+{const l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..800&family=Nunito:wght@600;700;800&display=swap";document.head.appendChild(l)}
+{const st=document.createElement("style");st.id="lqtype";st.textContent=`
+html.lq{--fText:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI Variable Text","Segoe UI",Roboto,system-ui,sans-serif;
+ --fDisp:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter","Segoe UI Variable Display","Segoe UI",Roboto,system-ui,sans-serif;
+ --fNum:ui-rounded,"SF Pro Rounded","Nunito",-apple-system,"Inter",system-ui,sans-serif;--fMono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+ --ink2:color-mix(in srgb,var(--ink) 62%,transparent);--ink3:color-mix(in srgb,var(--ink) 46%,transparent)}
+html.lq body{font-family:var(--fText);font-size:15px;line-height:1.47;letter-spacing:-.006em;font-optical-sizing:auto;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;font-feature-settings:"cv11","ss03"}
+html.lq :is(button,input,select,textarea){font-family:var(--fText)}
+html.lq :is(code,kbd,.ref){font-family:var(--fMono);letter-spacing:0}
+/* weight: bold is reserved for titles; everything else steps down so hierarchy reads */
+html.lq :is(b,strong){font-weight:600}
+/* display titles */
+html.lq .top h1{font-family:var(--fDisp);font-size:30px!important;line-height:1.08;font-weight:700!important;letter-spacing:-.028em!important}
+html.lq .top h1+small,html.lq .top small{font-size:13.5px!important;font-weight:500;color:var(--ink2)!important;letter-spacing:-.003em}
+html.lq .top .msg{font-size:12.5px!important;color:var(--ink3)!important}
+html.lq :is(h2,h2.rdh){font-family:var(--fDisp);font-size:22px!important;line-height:1.18;font-weight:700!important;letter-spacing:-.02em!important}
+html.lq :is(h3,.fxh3,.ovb h3){font-family:var(--fDisp);font-size:17px!important;line-height:1.25;font-weight:600!important;letter-spacing:-.012em!important}
+html.lq h4{font-size:15px!important;font-weight:600!important;letter-spacing:-.008em}
+html.lq .fxbh h2{font-size:24px!important;letter-spacing:-.022em!important}
+/* labels and secondary text */
+html.lq :is(.cap,.fxf>span,.fld>span,.kpi span,label>span,.eyebrow){font-size:12.5px!important;font-weight:500!important;color:var(--ink2)!important;letter-spacing:.002em!important}
+html.lq :is(small,.fxsm,.note,.ovx,.mepsum,.opace,.wktot,.pgav,.pgs1,.wkvc,.wkpc){font-size:13.5px;line-height:1.45;font-weight:400;color:var(--ink2)}
+html.lq :is(.vsr small,.nn small,.wkv small,.pgs1,.apr small){font-size:12.5px!important;color:var(--ink3)!important}
+html.lq .ovx,html.lq .fxsm{max-width:68ch}
+/* list titles */
+html.lq :is(.vsr b,.wkv b,.nt,.pgn,.apr .aprh b,.ntl li b,.mepl li b){font-size:15px!important;font-weight:600!important;letter-spacing:-.01em!important;color:var(--ink)}
+html.lq .nt{font-weight:500!important}
+/* numbers: rounded, tabular, tight */
+html.lq :is(.fig,.big,.pgp,.wkpc b){font-family:var(--fNum)!important;font-weight:700!important;font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+html.lq .ohl .fig{font-size:104px!important;letter-spacing:-.045em!important;line-height:.95}
+html.lq .ohl .fig span{font-size:44px!important;letter-spacing:-.02em!important;color:var(--ink2)}
+html.lq .okp .fig{font-size:38px!important;letter-spacing:-.03em!important}
+html.lq :is(.oclus .fig,.vsk .fig,b.fig){letter-spacing:-.025em!important}
+html.lq .okp .fig span{font-size:.55em;color:var(--ink3)}
+/* controls */
+html.lq :is(.fxb,.btn,.hpri){font-size:15px!important;font-weight:600!important;letter-spacing:-.012em!important}
+html.lq :is(.fxb.sm,.btn.sm){font-size:13.5px!important}
+html.lq :is(.dtabs,.qtabs,.aptabs,.trdb,.vsseg) :is(button,[role=tab]){font-size:13.5px!important;font-weight:500!important;letter-spacing:-.006em!important}
+html.lq :is(.dtabs,.qtabs,.aptabs,.trdb,.vsseg) :is(button,[role=tab]):is([aria-selected="true"],[aria-pressed="true"]){font-weight:600!important}
+html.lq .rail [role=tab],html.lq .rail .vmore{font-size:10.5px!important;font-weight:600!important;letter-spacing:.01em!important}
+html.lq .rail [role=tab]:not([aria-selected="true"]){color:var(--ink2)!important}
+html.lq :is(.verdict,.aprk,.ckpchip,.aprc,.mepst){font-weight:600!important;letter-spacing:-.003em}
+html.lq :is(input,select,textarea){font-size:15px!important;font-weight:500!important}
+html.lq ::placeholder{font-weight:400;color:var(--ink3)}
+html.lq :is(.dtabs,.qtabs,.aptabs,.trdb) :is(button,[role=tab]){padding:7px 14px!important;min-height:34px}
+@media (max-width:700px){html.lq .top h1{font-size:24px!important}html.lq :is(h2,h2.rdh){font-size:20px!important}html.lq .ohl .fig{font-size:84px!important}html.lq .okp .fig{font-size:32px!important}}
+/* continuous corners where the browser can draw them (Chrome/Edge 139+); elsewhere the usual round corners */
+@supports (corner-shape:squircle){
+ html.lq :is(.gls,.ovb,.okp,.fxp,.fxbox,.qrm,.apr,.ntl li,.mepl li,.vsr,.wkv,.fxi,.qtyp input,select,textarea,.aprk,.aprpts,.sbban,.ckpban,.wdt,.bkbox,.mtile,.okp,.oclus>button,.tip,.mnu){corner-shape:squircle}
+ html.lq :is(.ohero){border-radius:60px!important}html.lq :is(.ovb,.okp,.fxp,.gls:not(.rail):not(.fxbox)){border-radius:52px!important}
+ html.lq .fxbox{border-radius:58px!important}@media (max-width:700px){html.lq .fxdlg>.fxbox{border-radius:58px 58px 0 0!important}}
+ html.lq :is(.vsr,.wkv,.apr,.qrm,.ntl li,.mepl li,.mtile,.oclus>button){border-radius:32px!important}
+ html.lq :is(.fxi,.qtyp input,select,textarea,.aprk,.aprpts,.sbban,.ckpban,.wdt){border-radius:22px!important}
+ @media (min-width:901px){html.lq .rail{corner-shape:squircle;border-radius:56px!important}}}
+`;document.head.appendChild(st)}
+// any other rounded panel gets continuous corners too (pills and circles stay round)
+{const ok=window.CSS&&CSS.supports("corner-shape","squircle");let t=null;
+ const run=()=>{t=null;const root=document.querySelector(".app");if(!root)return;const all=[...root.querySelectorAll("div,section,article,li,label,details,aside,header,ul,button,a,span,img,figure")];const d=$("fxDlg");if(d)all.push(...d.querySelectorAll("div,section,article,li,label,details,button,span"));
+  for(const e of all){if(e.__sq)continue;const r=e.getBoundingClientRect();if(r.width<24||r.height<24)continue;e.__sq=1;const s=getComputedStyle(e);const br=parseFloat(s.borderTopLeftRadius)||0;if(br<8||s.cornerShape&&s.cornerShape!="round")continue;
+   const half=Math.min(r.width,r.height)/2;if(br>=half-1)continue;e.style.cornerShape="squircle";e.style.borderRadius=Math.min(half,br*1.6)+"px"}};
+ if(ok){const kick=()=>{if(!t)t=setTimeout(()=>requestAnimationFrame(run),120)};new MutationObserver(kick).observe(document.body,{childList:true,subtree:true});setTimeout(run,600)}}
+// ---------- v62: real refractive glass — each control bends the light behind it through a modelled glass edge ----------
+// Physics: the glass edge is a convex "squircle" bevel; a ray through it refracts (Snell's law, n≈1.5), so what is
+// behind the edge appears pulled in and bent. That displacement, a chromatic split (red/green/blue bend by different
+// amounts) and a specular rim lit from the upper left are baked into images for each glass shape and applied to the
+// backdrop with an SVG filter. Chromium browsers only (Chrome, Edge, Android); others keep the frosted glass.
+(function(){
+ const ua=navigator.userAgent;const ok=/(Chrome|Chromium|Edg)\//.test(ua)&&!/CriOS|EdgiOS|FxiOS|Firefox/.test(ua)&&typeof SVGFEDisplacementMapElement!="undefined"&&!matchMedia("(prefers-reduced-transparency: reduce)").matches;
+ if(!ok)return;
+ const NS="http://www.w3.org/2000/svg";const host=document.createElementNS(NS,"svg");host.setAttribute("width","0");host.setAttribute("height","0");host.setAttribute("aria-hidden","true");host.style.cssText="position:absolute;width:0;height:0;overflow:hidden";
+ const defs=document.createElementNS(NS,"defs");host.appendChild(defs);document.body.appendChild(host);
+ const st=document.createElement("style");st.textContent=`
+ html.lq.lgreal :is(.rail,.hbtn,.sypill,.hpri){-webkit-backdrop-filter:var(--lgf,blur(16px) saturate(190%))!important;backdrop-filter:var(--lgf,blur(16px) saturate(190%))!important}
+ html.lq.lgreal .rail{background:linear-gradient(180deg,rgba(255,255,255,.10),transparent 60%),color-mix(in srgb,var(--lqBase) 18%,transparent)!important}
+ html.lq.lgreal .hbtn,html.lq.lgreal .sypill{background:color-mix(in srgb,var(--lqBase) 14%,transparent)!important}
+ html.lq.lgreal .lqlens{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,.18))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 0 0 .6px rgba(255,255,255,.6),0 6px 16px -8px rgba(0,0,0,.3)!important}
+ @media (prefers-color-scheme:dark){html.lq.lgreal:not([data-theme="light"]) .lqlens{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.05))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 0 0 .6px rgba(255,255,255,.22),0 6px 16px -8px rgba(0,0,0,.5)!important}}
+ html.lq.lgreal[data-theme="dark"] .lqlens{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.05))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 0 0 .6px rgba(255,255,255,.22),0 6px 16px -8px rgba(0,0,0,.5)!important}
+ html.lq.lgreal .rail [role=tab][aria-selected="true"],html.lq.lgreal .rail .vmore[aria-selected="true"]{color:var(--acc)!important}
+ html.lq.lgreal :is(.rail,.hbtn,.sypill,.hpri)::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;mix-blend-mode:soft-light;
+  background:radial-gradient(160px 90px at var(--lx,25%) var(--ly,0%),rgba(255,255,255,.55),transparent 70%)}`;document.head.appendChild(st);
+ const cache=new Map();let n=0;
+ const smooth=x=>Math.pow(1-Math.pow(1-x,4),1/4);           // squircle bevel height, x = 0 at the edge … 1 at the flat top
+ function profile(b){const N=Math.max(2,Math.round(b)),m=[];let mx=0;const nG=1.5;
+  for(let i=0;i<=N;i++){const x=i/N,e=1e-3,h=smooth(x),s=(smooth(Math.min(1,x+e))-smooth(Math.max(0,x-e)))/(2*e);   // slope of the surface
+   const th=Math.atan(s*.9),ph=Math.asin(Math.sin(th)/nG),d=(.25+h)*Math.tan(th-ph);m.push(d);if(d>mx)mx=d}
+  return m.map(d=>mx?d/mx:0)}
+ function maps(w,h,r){const W=Math.max(2,Math.round(w)),H=Math.max(2,Math.round(h)),R=Math.min(r,W/2,H/2),b=Math.max(4,Math.min(R*.95,Math.min(W,H)*.42));
+  const P=profile(b),cD=document.createElement("canvas"),cS=document.createElement("canvas");cD.width=cS.width=W;cD.height=cS.height=H;
+  const gD=cD.getContext("2d"),gS=cS.getContext("2d"),iD=gD.createImageData(W,H),iS=gS.createImageData(W,H);const cx=W/2,cy=H/2,hx=W/2-R,hy=H/2-R;const L=[-.55,-.83];
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const px=x+.5-cx,py=y+.5-cy,qx=Math.abs(px)-hx,qy=Math.abs(py)-hy;
+   const ox=Math.max(qx,0),oy=Math.max(qy,0),sdf=Math.hypot(ox,oy)+Math.min(Math.max(qx,qy),0)-R,d=-sdf;let nx=0,ny=0;
+   if(qx>0&&qy>0){const l=Math.hypot(qx,qy)||1;nx=qx/l*Math.sign(px);ny=qy/l*Math.sign(py)}else if(qx>qy)nx=Math.sign(px);else ny=Math.sign(py);
+   const k=(y*W+x)*4;let dx=0,dy=0,sp=0;
+   if(d>0&&d<b){const t=d/b,m=P[Math.min(P.length-1,Math.round(t*(P.length-1)))];dx=-nx*m;dy=-ny*m;                      // pull inward
+    const dot=nx*L[0]+ny*L[1],edge=Math.pow(1-t,2.2);sp=(.95*Math.pow(Math.max(0,dot),3)+.4*Math.pow(Math.max(0,-dot),3))*edge;
+    if(t<.12)sp=Math.max(sp,.25*(1-t/.12))}
+   iD.data[k]=Math.round(127.5+dx*127);iD.data[k+1]=Math.round(127.5+dy*127);iD.data[k+2]=128;iD.data[k+3]=255;
+   iS.data[k]=255;iS.data[k+1]=255;iS.data[k+2]=255;iS.data[k+3]=Math.round(Math.min(1,sp)*255*(d>0?1:0))}
+  gD.putImageData(iD,0,0);gS.putImageData(iS,0,0);return{W,H,b,dmap:cD.toDataURL(),spec:cS.toDataURL()}}
+ function filterFor(w,h,r,strength){const key=[Math.round(w),Math.round(h),Math.round(r),strength].join("x");if(cache.has(key))return cache.get(key);
+  const m=maps(w,h,r),id="lgr"+(++n),S=Math.round(m.b*strength*2);const f=document.createElementNS(NS,"filter");
+  f.setAttribute("id",id);f.setAttribute("filterUnits","userSpaceOnUse");f.setAttribute("primitiveUnits","userSpaceOnUse");f.setAttribute("x","0");f.setAttribute("y","0");f.setAttribute("width",m.W);f.setAttribute("height",m.H);f.setAttribute("color-interpolation-filters","sRGB");
+  f.innerHTML=`<feGaussianBlur in="SourceGraphic" stdDeviation="0.7" result="src"/>
+   <feImage href="${m.dmap}" x="0" y="0" width="${m.W}" height="${m.H}" preserveAspectRatio="none" result="map"/>
+   <feDisplacementMap in="src" in2="map" scale="${S}" xChannelSelector="R" yChannelSelector="G" result="dR"/>
+   <feDisplacementMap in="src" in2="map" scale="${Math.round(S*1.08)}" xChannelSelector="R" yChannelSelector="G" result="dG"/>
+   <feDisplacementMap in="src" in2="map" scale="${Math.round(S*1.16)}" xChannelSelector="R" yChannelSelector="G" result="dB"/>
+   <feColorMatrix in="dR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
+   <feColorMatrix in="dG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>
+   <feColorMatrix in="dB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="bl"/>
+   <feComposite in="r" in2="g" operator="arithmetic" k2="1" k3="1" result="rg"/><feComposite in="rg" in2="bl" operator="arithmetic" k2="1" k3="1" result="rgb"/>
+   <feImage href="${m.spec}" x="0" y="0" width="${m.W}" height="${m.H}" preserveAspectRatio="none" result="spec"/>
+   <feComposite in="spec" in2="rgb" operator="over"/>`;defs.appendChild(f);cache.set(key,id);if(cache.size>60){const [k0,v0]=cache.entries().next().value;cache.delete(k0);const o=document.getElementById(v0);if(o)o.remove()}return id}
+ const SEL=".rail,.hbtn,.sypill,.hpri";const CFG=e=>e.classList.contains("rail")?[.45,"saturate(1.8) brightness(1.04) blur(1.5px)"]:[.5,"saturate(1.7) brightness(1.05) blur(1px)"];
+ const fit=e=>{const r=e.getBoundingClientRect();if(r.width<8||r.height<8)return;const br=parseFloat(getComputedStyle(e).borderTopLeftRadius)||0;const [s,extra]=CFG(e);
+  const id=filterFor(r.width,r.height,Math.min(br,Math.min(r.width,r.height)/2),s);const v=`url(#${id}) ${extra}`;if(e.__lg!==v){e.__lg=v;e.style.setProperty("--lgf",v)}};
+ const ro=new ResizeObserver(es=>es.forEach(x=>fit(x.target)));const seen=new WeakSet();
+ const scan=()=>document.querySelectorAll(SEL).forEach(e=>{if(!seen.has(e)){seen.add(e);ro.observe(e)}fit(e)});
+ document.documentElement.classList.add("lgreal");scan();setTimeout(scan,500);setTimeout(scan,1600);new MutationObserver(()=>{clearTimeout(scan.t);scan.t=setTimeout(scan,200)}).observe(document.body,{childList:true,subtree:true});
+ // the light follows your pointer across the glass
+ document.addEventListener("pointermove",e=>{const g=e.target.closest&&e.target.closest(".rail,.hbtn,.sypill,.hpri");if(!g)return;const r=g.getBoundingClientRect();g.style.setProperty("--lx",((e.clientX-r.left)/r.width*100).toFixed(1)+"%");g.style.setProperty("--ly",((e.clientY-r.top)/r.height*100).toFixed(1)+"%")},{passive:true});
+})();
 // installed app: register the offline cache
 if(window.AKAPP&&"serviceWorker" in navigator&&(location.protocol=="https:"||location.hostname=="localhost")){navigator.serviceWorker.register("sw.js").catch(()=>{})}
 
