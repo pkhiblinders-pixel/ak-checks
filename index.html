@@ -2893,7 +2893,7 @@ function parseVL(s){const o=new Set;String(s).replace(/[–—]|\bto\b/gi,"-").s
 function packVL(a){const r=[];for(let i=0;i<a.length;){let j=i;while(j+1<a.length&&a[j+1]==a[j]+1)j++;r.push(j>i?a[i]+"-"+a[j]:""+a[i]);i=j+1}return r.join(",")}
 const VLC={};function vlHas(sc,v){const a=VLC[sc]||(VLC[sc]=new Set(parseVL(sc.slice(1))));return a.has(v)}
 function drawingsFor(n){const v=+n;const c=v&&clusterOf(v);return DWG.filter(d=>d.scope=="all"||(v&&d.scope=="v"+v)||(c&&d.scope=="c"+c.id)||(v&&d.scope[0]=="l"&&vlHas(d.scope,v)))}
-const scopeName=sc=>sc=="all"?"All villas":sc[0]=="c"?"Cluster "+sc.slice(1):sc[0]=="l"?"Villas "+sc.slice(1).replace(/-/g,"–").replace(/,/g,", "):VN(sc.slice)(1);
+const scopeName=sc=>sc=="all"?"All villas":sc[0]=="c"?"Cluster "+sc.slice(1):sc[0]=="l"?"Villas "+sc.slice(1).replace(/-/g,"–").replace(/,/g,", "):VN(sc.slice(1));
 function fillDwForm(){const v=+villa(),c=v&&clusterOf(v);
   if(!$("dwdisc").options.length)$("dwdisc").innerHTML=DISC.map(d=>`<option>${d}</option>`).join("");
   const sc=[["all","All villas (typical)"],...CLUSTERS.map(k=>["c"+k.id,k.n+` (villas ${k.a}–${k.b})`]),...(v?[["v"+v,VN(v)+" only"]]:[]),["l","Specific villas (type numbers)…"]],prev=$("dwscope").value;
@@ -3981,7 +3981,7 @@ async function applyDefImport(){const p=pendingDef;pendingDef=null;const box=vie
   const m2=view=="S"?$("toolmsg"):$("dimpmsg");if(m2)m2.textContent=msg}
 $("dtplB").onclick=()=>downloadTemplate($("dimpmsg"));$("dimpB").onclick=()=>$("dimpF").click();
 async function exportSheet(){const m=$("toolmsg");m.textContent="Preparing spreadsheet…";
-  try{await loadXLSX();const A=[["Number","SubStage","Days Required",...PLOTS.map(n=>VN(String)(n).padStart(2,"0"))]];
+  try{await loadXLSX();const A=[["Number","SubStage","Days Required",...PLOTS.map(n=>VN(String(n).padStart(2,"0")))]];
     LEAVES.forEach((u,i)=>A.push([i+1,u.n,u.def,...PLOTS.map(n=>{const st=stats(n);return st.DN[u.id]?"Done":st.WP[u.id]?"Work In Progress":"To Be started"})]));
     A.push(["","Total days (all stages)",LEAVES.reduce((a,u)=>a+u.def,0)]);
     const ws=XLSX.utils.aoa_to_sheet(A);ws["!cols"]=[{wch:8},{wch:38},{wch:13},...PLOTS.map(()=>({wch:15}))];ws["!freeze"]={xSplit:3,ySplit:1};
@@ -4851,7 +4851,7 @@ const blobUrl=id=>SP&&String(id).startsWith("/")?SP.url(id):"/_blob/"+id;
 let spRepT=null,spRepBusy=false;
 const spName=s=>String(s).replace(/[^A-Za-z0-9 ._-]+/g,"-");
 function spQueueReports(){if(!SP||!villa()||window.AKAPP)return;clearTimeout(spRepT);spRepT=setTimeout(()=>spReports(true),45000)}
-async function spReports(auto){if(!SP)return;const v=villa();if(!v){status("Enter a villa no. first.");return}if(spRepBusy)return;spRepBusy=true;const vk=VN(vkey)(v);
+async function spReports(auto){if(!SP)return;const v=villa();if(!v){status("Enter a villa no. first.");return}if(spRepBusy)return;spRepBusy=true;const vk=VN(vkey(v));
   const btn=$("spSave");if(btn)btn.disabled=true;if(!auto)status("Saving reports to SharePoint…");
   try{await loadJsPDF();await loadXLSX();
     const out=[];const R=SP.ROOT;
@@ -4868,7 +4868,7 @@ async function spReports(auto){if(!SP)return;const v=villa();if(!v){status("Ente
     await SP.putFile(R+"/Defects/"+vk,vk+" - Defect log.xlsx",new Blob([XLSX.write(wb2,{type:"array",bookType:"xlsx"})]));out.push("defect log");
     status(`Saved to SharePoint (${C0()}): ${out.join(", ")}`)}
   catch(e){status("Could not save to SharePoint: "+(e&&e.message||e))}finally{spRepBusy=false;if(btn)btn.disabled=false}}
-const C0=()=>"AK Planner/…/"+VN(vkey)(villa());
+const C0=()=>"AK Planner/…/"+VN(vkey(villa()));
 
 function libLoad(url){const name=url.split("/").pop();return new Promise((res,rej)=>{const emb=document.getElementById("lib:"+name);const s=document.createElement("script");
   if(emb){if(window.AKSP){try{(0,eval)(emb.textContent);res();return}catch(e){}}s.textContent=emb.textContent;document.head.appendChild(s);res();return}s.src=url;s.onload=res;s.onerror=()=>rej(new Error("A library ("+name+") did not load. Check your connection and try again."));document.head.appendChild(s)})}
@@ -5218,7 +5218,7 @@ $("pQ").addEventListener("click",async e=>{const u=sel;if(!u||!e.target.closest(
     try{const r=await saveFile(name,doc.output("blob"));status(r)}catch(x){status(x&&x.code=="declined"?"Download cancelled.":"Could not save the PDF here.")}return}
   const dl=e.target.closest("[data-dndel]");if(dl){dnDel=+dl.dataset.dndel;renderDN();return}
   if(e.target.closest("[data-dndelno]")){dnDel=null;renderDN();return}
-  const ok=e.target.closest("[data-dndelok]");if(ok){u.dn.splice(+ok.dataset.dndelok,1);dnDel=null;changed();status("Debit note deleted");return}});
+  const ok=e.target.closest("[data-dndelok]");if(ok){const gone=u.dn.splice(+ok.dataset.dndelok,1)[0];if(gone)dnTomb(u,gone);dnDel=null;changed();status("Debit note deleted");return}});
 $("pQ").addEventListener("change",e=>{const s=e.target.closest("[data-dnst]");if(!s||!sel)return;sel.dn[+s.dataset.dnst].st=s.value;changed();status("Debit note status updated")});
 // register of every debit note on the project (Excel)
 async function dnRegister(){const rows=[["DN no.","Date","Villa","Stage","Activity","Contractor","Amount (Rs.)","Status","Reason","Raised by"]];
@@ -8840,7 +8840,7 @@ function dnForm(r){const ed=!!r,d=ed?r.d:{},v=ed?r.v:(villa()&&PLOTS.includes(+v
     else{const n=(()=>{const L=(leafOf(vv,id)||{}).dn||[];return L.reduce((mx,z)=>Math.max(mx,+String(z.no).split("-").pop()||0),0)+1})();const no=`DN-${vkey(vv)}-${String(id).padStart(2,"0")}-${String(n).padStart(2,"0")}`;
       dnSet(vv,id,x=>{x.dn.push({id:Date.now().toString(36),no,...f,links:[],at:new Date().toISOString()})});status(`Debit note ${no} added.`)}
     try{const c=dnContractors();localStorage.setItem("ak-contractors",JSON.stringify([...new Set([con,...c])].slice(0,40)))}catch(x){}dl.hidden=true;renderDnv()};
-  if(ed)$("dfDel").onclick=()=>{const b=$("dfDel");if(b.dataset.sure!="1"){b.dataset.sure="1";b.textContent="Tap again to delete";return}dnSet(r.v,r.u.id,x=>{x.dn=(x.dn||[]).filter(z=>!((z.id&&z.id==d.id)||(z.no==d.no&&z.at==d.at)))});status(`${d.no} deleted.`);dl.hidden=true;renderDnv()}}
+  if(ed)$("dfDel").onclick=()=>{const b=$("dfDel");if(b.dataset.sure!="1"){b.dataset.sure="1";b.textContent="Tap again to delete";return}dnSet(r.v,r.u.id,x=>{(x.dn||[]).filter(z=>((z.id&&z.id==d.id)||(z.no==d.no&&z.at==d.at))).forEach(z=>dnTomb(x,z));x.dn=(x.dn||[]).filter(z=>!((z.id&&z.id==d.id)||(z.no==d.no&&z.at==d.at)))});status(`${d.no} deleted.`);dl.hidden=true;renderDnv()}}
 {const rn=renderDnv;renderDnv=function(){rn.apply(this,arguments);const box=$("viewN");if(!box)return;const top=box.querySelector(".drh1 .fxacts");if(top&&!$("dnNew")){top.insertAdjacentHTML("afterbegin",`<button type="button" class="fxb pri" id="dnNew">Raise a debit note</button>`);$("dnNew").onclick=e=>{e.stopPropagation();dnForm(null)}}
   const emp=box.querySelector(".fxempty");if(emp&&!$("dnNew2")){emp.insertAdjacentHTML("beforeend",`<div class="fxacts" style="justify-content:center;margin-top:10px"><button type="button" class="fxb pri" id="dnNew2">Raise a debit note</button></div>`);$("dnNew2").onclick=e=>{e.stopPropagation();dnForm(null)}}
   const A=dnAll();const tb=box.querySelector(".dntb");if(!tb)return;const hr=tb.querySelector("thead tr");if(hr&&!hr.querySelector(".dnrow-a"))hr.insertAdjacentHTML("beforeend",`<th class="dnrow-a"></th>`);
@@ -9219,6 +9219,14 @@ html.lq :is(.dtabs,.qtabs,.aptabs,.trdb) :is(button,[role=tab]){padding:7px 14px
  // the light follows your pointer across the glass
  document.addEventListener("pointermove",e=>{const g=e.target.closest&&e.target.closest(".rail,.hbtn,.sypill,.hpri");if(!g)return;const r=g.getBoundingClientRect();g.style.setProperty("--lx",((e.clientX-r.left)/r.width*100).toFixed(1)+"%");g.style.setProperty("--ly",((e.clientY-r.top)/r.height*100).toFixed(1)+"%")},{passive:true});
 })();
+// ---------- v63: deleted debit notes stay deleted — each activity remembers which notes were removed, and every sync honours it ----------
+const dnK=z=>z&&(z.id||(String(z.no)+"|"+String(z.at||"")));
+function dnTomb(x,z){x.dnx=x.dnx||[];const k=dnK(z);if(k&&!x.dnx.includes(k))x.dnx.push(k)}
+function dnClean(x){if(!x)return x;const t=new Set(x.dnx||[]);if(t.size&&x.dn)x.dn=x.dn.filter(z=>!t.has(dnK(z)));return x}
+{const s0=snapshot;snapshot=function(){const s=s0.apply(this,arguments);try{LEAVES.forEach(u=>{const x=s.leaves&&s.leaves[u.id];if(x&&u.dnx&&u.dnx.length){x.dnx=[...u.dnx];dnClean(x)}})}catch(e){}return s}}
+{const a0=apply;apply=function(s){a0.apply(this,arguments);try{LEAVES.forEach(u=>{const x=((s&&s.leaves)||{})[u.id]||{};u.dnx=[...(x.dnx||[])];dnClean(u)})}catch(e){}}}
+{const m0=syMerge;syMerge=function(l,r){const o=m0(l,r);try{const ids=new Set([...Object.keys(l.leaves||{}),...Object.keys(r.leaves||{})]);
+  ids.forEach(id=>{const p=o.leaves[id];if(!p)return;const t=new Set([...(((l.leaves||{})[id]||{}).dnx||[]),...(((r.leaves||{})[id]||{}).dnx||[]),...(p.dnx||[])]);if(t.size){p.dnx=[...t];dnClean(p)}})}catch(e){}return o}}
 // installed app: register the offline cache
 if(window.AKAPP&&"serviceWorker" in navigator&&(location.protocol=="https:"||location.hostname=="localhost")){navigator.serviceWorker.register("sw.js").catch(()=>{})}
 
