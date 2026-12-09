@@ -4949,7 +4949,7 @@ function qValuesHTML(){const ns=PLOTS.filter(n=>Q.fil=="all"||(clusterOf(n)&&"c"
   <div class="qavg"><div><span>Average BUA per villa</span><b>${qfmt(avg(PLOTS,"tot"),0)}</b><small>sq ft · all 112 villas</small></div>
     <div><span>Average of entered villas</span><b>${own.length?qfmt(own.reduce((a,n)=>a+qArea(n).tot,0)/own.length,0):"—"}</b><small>${own.length} villa${own.length==1?"":"s"} with own values</small></div>
     <div><span>Total BUA, project</span><b>${qfmt(allTot,0)}</b><small>sq ft (${qfmt(allTot*0.092903,0)} m²)</small></div></div>
-  <table class="qtab qcl"><thead><tr><th>Average</th><th>GF</th><th>FF</th><th>2F</th><th>Total</th><th>Cluster BUA</th></tr></thead><tbody>
+  <table class="qtab qclus"><thead><tr><th>Average</th><th>GF</th><th>FF</th><th>2F</th><th>Total</th><th>Cluster BUA</th></tr></thead><tbody>
     ${cl.map(x=>`<tr><th>${esc(x.c.n)}</th><td>${qfmt(x.gf,0)}</td><td>${qfmt(x.ff,0)}</td><td>${qfmt(x.sf,0)}</td><td><b>${qfmt(x.tot,0)}</b></td><td>${qfmt(x.sum,0)}</td></tr>`).join("")}
     <tr class="qsum"><th>Project</th><td>${qfmt(avg(PLOTS,"gf"),0)}</td><td>${qfmt(avg(PLOTS,"ff"),0)}</td><td>${qfmt(avg(PLOTS,"sf"),0)}</td><td><b>${qfmt(avg(PLOTS,"tot"),0)}</b></td><td>${qfmt(allTot,0)}</td></tr></tbody></table>
   <div class="qfil">Show <select id="qFil"><option value="all">All villas</option>${CLUSTERS.map(c=>`<option value="c${c.id}"${Q.fil=="c"+c.id?" selected":""}>${esc(c.n)} (${c.a}–${c.b})</option>`).join("")}</select><small>Grey numbers come from the typical villa.</small></div>
