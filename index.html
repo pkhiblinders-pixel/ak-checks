@@ -5459,18 +5459,23 @@ async function wkAutoFiles(w){w.files=w.files||[];try{await loadJsPDF()}catch(e)
       w.files=w.files.filter(f=>f!==ex);w.files.push({id,kind:K.kind,name,at:new Date().toISOString(),by:engName(),rows:rows.length,workers:rows.reduce((s,r)=>s+(+r.mas||0)+(+r.hel||0),0),size:blob.size,sig,st:"new",aid:ex&&ex.aid||undefined})}
     if(SP)for(const r of rows){const u=LEAF[r.leaf];if(!u)continue;const nm=`${leafFile(r.v,u)}-${K.tag}-${fileDate(V,w.date)}.pdf`,s2=JSON.stringify([r.mas,r.hel,r.note||"",r.con||""]);const e2=w.files.find(f=>f.name==nm);if(e2&&e2.sig==s2)continue;
       const b2=wkPdf(V,w.date,[r],true).output("blob");const id2=e2?e2.id:fxId();await IDB.put("wkf:"+id2,b2);w.files=w.files.filter(f=>f!==e2);w.files.push({id:id2,kind:K.kind,name:nm,villa:r.v,at:new Date().toISOString(),size:b2.size,sig:s2,st:"new"})}}}
+// v70: a day's schedule never loses rows when several engineers save at once
+function wkLost(mine,cloud){const m=new Map((cloud&&cloud.rows||[]).map(x=>[x.id,x]));return(mine&&mine.rows||[]).some(x=>{const y=m.get(x.id);return!y||String(x.mt||"")>String(y.mt||"")})}
+function wkHeal(d,l,R){try{if(wkLost(l,R)&&!syDirty("w:"+d)){syMark("w:"+d);if(typeof syKick=="function")syKick(1500)}}catch(e){}}
 async function wkPush(d){const l=wkLoad(d);const r=await DB.doc("work/"+d).get();const R=r&&r.exists?r.data():{rows:[],files:[]};
-  const out=wkMerge(l,R);await wkAutoFiles(out);
+  let out=wkMerge(l,R);await wkAutoFiles(out);
   for(const f of out.files){if(f.st=="up")continue;const b=await IDB.get("wkf:"+f.id).catch(()=>null);if(!b)continue;
     if(SP)f.path=await SP.putFile(SP.ROOT+"/Daily Reports/"+(f.kind=="plan"?"Work schedules":"Labour reports")+"/"+d+(f.villa?"/Villa "+f.villa:""),f.name,b);
     else if(ASSETS){const old=f.aid;f.aid=(await ASSETS.upload(b,{type:"application/pdf"})).id;if(old)ASSETS.delete(old).catch(()=>{})}else continue;
     f.st="up"}
-  out.saved=new Date().toISOString();await DB.doc("work/"+d).set(out);
+  // read again just before writing (the PDFs take a while), then check nobody overwrote us in between
+  for(let i=0;i<4;i++){const r2=await DB.doc("work/"+d).get();out=wkMerge(out,r2&&r2.exists?r2.data():{rows:[],files:[]});out.saved=new Date().toISOString();await DB.doc("work/"+d).set(out);
+    const r3=await DB.doc("work/"+d).get();if(!wkLost(out,r3&&r3.exists?r3.data():{rows:[]}))break;await new Promise(z=>setTimeout(z,400+Math.random()*900))}
   const cur=wkLoad(d);if(JSON.stringify(cur.rows)===JSON.stringify(l.rows))ls.set("ak-work:"+d,JSON.stringify(out));else{cur.files=out.files;ls.set("ak-work:"+d,JSON.stringify(cur))}
   if(view=="T"||view=="L")renderWk(view)}
-async function wkPull(d){if(!DB||!navigator.onLine||syDirty("w:"+d))return;try{const r=await DB.doc("work/"+d).get();if(r&&r.exists&&!syDirty("w:"+d)){const l=wkLoad(d);const out=wkMerge(l,r.data());if(JSON.stringify(out)!==JSON.stringify({date:l.date,rows:l.rows,files:l.files||[]})){ls.set("ak-work:"+d,JSON.stringify(out));if(view=="T"||view=="L")renderWk(view)}}}catch(e){}}
+async function wkPull(d){if(!DB||!navigator.onLine||syDirty("w:"+d))return;try{const r=await DB.doc("work/"+d).get();if(r&&r.exists&&!syDirty("w:"+d)){const l=wkLoad(d);const out=wkMerge(l,r.data());wkHeal(d,l,r.data());if(JSON.stringify(out)!==JSON.stringify({date:l.date,rows:l.rows,files:l.files||[]})){ls.set("ak-work:"+d,JSON.stringify(out));if(view=="T"||view=="L")renderWk(view)}}}catch(e){}}
 let wkAllT=0;function wkPullAll(){if(!DB||!navigator.onLine||Date.now()-wkAllT<60000)return;wkAllT=Date.now();
-  const take=docs=>{let ch=false;docs.forEach(x=>{const d=x.id;if(!/^\d{4}-\d\d-\d\d$/.test(d)||syDirty("w:"+d))return;const l=wkLoad(d);const out=wkMerge(l,x.data()||{});if(JSON.stringify(out.rows)!==JSON.stringify(l.rows)||JSON.stringify(out.files)!==JSON.stringify(l.files||[])){ls.set("ak-work:"+d,JSON.stringify(out));ch=true}});if(ch){if(view=="T"||view=="L")renderWk(view);else if(view=="R")renderRd()}};
+  const take=docs=>{let ch=false;docs.forEach(x=>{const d=x.id;if(!/^\d{4}-\d\d-\d\d$/.test(d)||syDirty("w:"+d))return;const l=wkLoad(d);const out=wkMerge(l,x.data()||{});wkHeal(d,l,x.data()||{});if(JSON.stringify(out.rows)!==JSON.stringify(l.rows)||JSON.stringify(out.files)!==JSON.stringify(l.files||[])){ls.set("ak-work:"+d,JSON.stringify(out));ch=true}});if(ch){if(view=="T"||view=="L")renderWk(view);else if(view=="R")renderRd()}};
   try{const c=DB.collection("work");if(c.get)c.get().then(q=>take(q.docs)).catch(()=>{});else{let un=null;un=c.onSnapshot(q=>{take(q.docs);if(un){un();un=null}},()=>{})}}catch(e){}}
 function wkHistory(kind){const out=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k||!k.startsWith("ak-work:"))continue;const w=wkLoad(k.slice(8));const rows=wkRows(w,kind);const f=(w.files||[]).find(x=>x.kind==kind&&!x.villa);const per=(w.files||[]).filter(x=>x.kind==kind&&x.villa).length;if(rows.length||f)out.push({d:w.date,rows,f,per})}}catch(e){}return out.sort((a,b)=>a.d<b.d?1:-1).slice(0,30)}
 async function wkFileBlob(f){const b=await IDB.get("wkf:"+f.id).catch(()=>null);if(b)return b;if(f.path&&SP)return SP.blob(f.path);if(f.aid){const x=await fetch(blobUrl(f.aid));if(x.ok)return x.blob()}throw new Error("This file isn't on this device yet. Connect to the internet and try again.")}
@@ -8519,7 +8524,7 @@ function labPriSummary(doc,y,G,T,k,pt){const rows=G.filter(g=>g.R.length||(T[g.k
 // --- pull every work day and the people list from the server, then refresh what is on screen ---
 let SYW={t:0,p:null};
 function wkSyncAll(force){if(!DB||!navigator.onLine)return Promise.resolve(false);if(SYW.p)return SYW.p;if(!force&&Date.now()-SYW.t<45000)return Promise.resolve(false);SYW.t=Date.now();
-  const take=docs=>{let ch=false;docs.forEach(x=>{const d=x.id;if(!(/^\d{4}-\d\d-\d\d$/.test(d)||d==PPL_D)||syDirty("w:"+d))return;const l=wkLoad(d);const out=wkMerge(l,x.data()||{});
+  const take=docs=>{let ch=false;docs.forEach(x=>{const d=x.id;if(!(/^\d{4}-\d\d-\d\d$/.test(d)||d==PPL_D)||syDirty("w:"+d))return;const l=wkLoad(d);const out=wkMerge(l,x.data()||{});wkHeal(d,l,x.data()||{});
       if(JSON.stringify(out.rows)!==JSON.stringify(l.rows)||JSON.stringify(out.files)!==JSON.stringify(l.files||[])){ls.set("ak-work:"+d,JSON.stringify(out));ch=true}});return ch};
   SYW.p=new Promise(res=>{let done=false;const fin=ch=>{if(done)return;done=true;SYW.p=null;if(ch)wkRefresh();res(ch)};
     try{const c=DB.collection("work");if(c.get)c.get().then(q=>fin(take(q.docs))).catch(()=>fin(false));else{let un=null;un=c.onSnapshot(q=>{const ch=take(q.docs);if(un){un();un=null}fin(ch)},()=>fin(false))}}catch(e){fin(false)}
