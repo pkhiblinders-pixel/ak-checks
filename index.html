@@ -3247,7 +3247,10 @@ $("rm").oninput=e=>{sel.rem=e.target.value;queueSave()};
 const villa=()=>$("vn").value.trim();
 const vkey=v=>{v=String(v).trim();if(/^\d+$/.test(v))return String(+v);return v.replace(/[^A-Za-z0-9_\-.~:@+]/g,"-").slice(0,80)||"x"};
 let ASSETS=null,PHOK=true,PHWHY="",DB=null,DL=null,saveT=null,saving=Promise.resolve(),loadedVilla=null;
-const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}};
+var LSFULL=false;
+function lsPrune(){let n=0;try{const keep=new Date(Date.now()-21*864e5).toISOString().slice(0,10);const ks=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^ak-(work|day):\d{4}-\d\d-\d\d$/.test(k)&&k.slice(-10)<keep)ks.push(k)}ks.forEach(k=>{localStorage.removeItem(k);n++})}catch(e){}return n}
+const LSMEM=new Map();// values the browser had no room for: kept here so the app never reads back an older copy
+const ls={get(k){if(LSMEM.has(k))return LSMEM.get(k);try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v);LSMEM.delete(k);LSFULL=false;return true}catch(e){if(lsPrune()){try{localStorage.setItem(k,v);LSMEM.delete(k);LSFULL=false;return true}catch(e2){}}LSMEM.set(k,String(v));LSFULL=true;return false}}};
 function snapshot(){const L={};LEAVES.forEach(u=>{L[u.id]={d:u.d,done:u.done,wip:u.wip,src:u.src,chk:u.chk,ph:u.ph,df:u.df,xd:u.xd,dn:u.dn||[],custom:u.custom,by:u.by,rem:u.rem,on:u.on}});
   return{v:3,dv:2,villa:villa(),start:$("sd").value,skipSun:$("sun").checked,leaves:L,groups:GROUPS.map(g=>g.map(u=>u.id)),tg:{...STGT},saved:new Date().toISOString()}}
 function apply(s,keepPlanOnly){
@@ -5361,6 +5364,9 @@ async function syUpload(s){if(!ASSETS)return;const recs=[];walkRecs(s.leaves,r=>
       else{const o=await IDB.get("orig:"+r.oid).catch(()=>null);if(o&&o.b){const x=await ASSETS.upload(o.b,{type:o.b.type||"image/jpeg"});r.oaid=x.id;syDone("o"+r.oid,x.id)}}}}}
 function syFixOpen(){let n=0;walkRecs(LEAVES.map(u=>[u.ph,u.df,u.xd]),r=>{if(r.pend&&SY.done["p"+r.oid]){r.id=SY.done["p"+r.oid];delete r.pend;n++}if(!r.oaid&&SY.done["o"+r.oid])r.oaid=SY.done["o"+r.oid]});return n}
 const syWaiting=()=>Object.keys(SY.dirty).length;
+function vLost(mine,cloud){const C=cloud.leaves||{};for(const id in (mine.leaves||{})){const a=mine.leaves[id],b=C[id];if(!b)return true;
+    for(const q in (a.chk||{}))if(!(b.chk||{})[q])return true;
+    for(const q in (a.ph||{})){const have=new Set(((b.ph||{})[q]||[]).map(phKey));if((a.ph[q]||[]).some(x=>!have.has(phKey(x))))return true}}return false}
 async function syFlush(){if(SY.busy)return;if(!DB||!navigator.onLine){syPill();return}
   try{if(window.AKAPP&&AKAPP.needsSignIn&&AKAPP.needsSignIn()){SY.err="signin";syPill();return}}catch(e){}
   SY.busy=true;SY.err="";syPill();
@@ -5368,13 +5374,16 @@ async function syFlush(){if(SY.busy)return;if(!DB||!navigator.onLine){syPill();r
       if(k.startsWith("w:")){await wkPush(k.slice(2));syClear(k,t);continue}
       const e0=LEDIT;{const v0=villa();if(v0&&vkey(v0)==k&&saveT){clearTimeout(saveT);saveT=null;try{saveNow()}catch(e){}}}
       let s=null;try{s=JSON.parse(ls.get("amr-planner:"+k)||"null")}catch(e){}
+      {const mem=SITE[k];if(mem&&mem.leaves&&(!s||String(mem.saved||"")>String(s.saved||"")))s=JSON.parse(JSON.stringify(mem))}
       if(!s){syClear(k,t);continue}
       await syUpload(s);
       const d=await DB.doc("villas/"+k).get();const r=d&&d.exists?d.data():null;
-      const m=r&&r.v>=3?syMerge(s,r):s;m.saved=m.saved||new Date().toISOString();
+      let m=r&&r.v>=3?syMerge(s,r):s;m.saved=m.saved||new Date().toISOString();
       await DB.doc("villas/"+k).set(m);
+      // read it back: if someone else's save landed on top and knocked out our answers or photos, merge and save again
+      for(let i=0;i<3;i++){const c=await DB.doc("villas/"+k).get();const cr=c&&c.exists?c.data():null;if(!cr||!vLost(m,cr))break;m=syMerge(m,cr);m.saved=new Date().toISOString();await new Promise(z=>setTimeout(z,300+Math.random()*700));await DB.doc("villas/"+k).set(m)}
       if(SY.dirty[k]===t){ls.set("amr-planner:"+k,JSON.stringify(m));SITE[k]=m;syClear(k,t);
-        const v=villa();if(v&&vkey(v)==k&&LEAVES.some(u=>JSON.stringify(s.leaves[u.id])!==JSON.stringify(m.leaves[u.id]))){if(!openBusy()&&LEDIT===e0){apply(m,false);render()}}}
+        const v=villa();if(v&&vkey(v)==k&&LEAVES.some(u=>JSON.stringify(s.leaves[u.id])!==JSON.stringify(m.leaves[u.id]))){if(!openBusy()&&LEDIT===e0){const m2=syMerge(snapshot(),m);apply(m2,false);render();if(JSON.stringify(m2.leaves)!==JSON.stringify(m.leaves)){ls.set("amr-planner:"+k,JSON.stringify(m2));SITE[k]=m2;syMark(k)}}}}
       syFixOpen()}
     SY.last=new Date().toISOString();ls.set("ak-synced",SY.last)}
   catch(e){SY.err=e&&e.code=="invalid_argument"?"readonly":e&&e.code=="signin"?"signin":(e&&e.message)||"failed";syKick(45000)}
@@ -5939,6 +5948,8 @@ async function connCheck(box){if(!box){const d=fxDialog("Connection check",`<div
     await step("SharePoint site",async()=>{try{const w=await SP.api("web?$select=Title,Url");return{t:esc(w.Title+" · "+w.Url)}}catch(e){if(e.status==401||e.status==403)e.hint="SharePoint refused your account ("+e.status+"). Ask the site owner to add you to the site.";else if(!e.status)e.hint="The browser couldn't reach the site. Check siteUrl in config.js is exactly the site address (e.g. https://company.sharepoint.com/sites/AMR) and that you're online.";throw e}});
     await step(`Data list “${esc(SP.LIST)}”`,async()=>{try{const l=await SP.api(`web/lists/getbytitle('${String(SP.LIST).replace(/'/g,"''")}')?$select=ItemCount`);return{t:plur(+l.ItemCount||0,"record")}}catch(e){if(e.status==404)e.hint="The list doesn't exist yet. Open the AK Planner page on SharePoint once as the site owner (it creates the list), or check the list name in config.js.";throw e}});
     await step("You can save to the list",async()=>{const p=await SP.api(`web/lists/getbytitle('${String(SP.LIST).replace(/'/g,"''")}')/effectiveBasePermissions`);const lo=Number(p.Low)>>>0;if(!(lo&2)||!(lo&4)){const e=new Error("Your account can read but not add or edit items. Give it Contribute (Edit) permission on the site.");throw e}return{t:"Add and edit allowed"}});
+    await step("App version",async()=>({t:"v"+APPV}));
+    await step("This device's storage",async()=>{let n=0;try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);n+=(k.length+(localStorage.getItem(k)||"").length)*2}}catch(e){}const mb=(n/1048576).toFixed(1);if(LSFULL)throw Object.assign(new Error(`Full (${mb} MB used). Recent changes are kept in memory and synced, but clear this browser's site data for the app after syncing if this keeps showing.`),{});return{t:`${mb} MB used of about 5 MB`}});
     await step("Your role",async()=>({t:`${ROLEN[roleNow()]} — ${esc(roleWhy())}`}));
     await step("Waiting to sync",async()=>{const n=syWaiting();return n?{warn:true,t:`${plur(n,"item")} waiting${SY.err&&SY.err!="signin"?" · last error: "+esc(SY.err):""}. Tap “Sync now” in the ⋯ menu.`}:{t:"Nothing waiting"+(SY.last?" · last sync "+new Date(SY.last).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"")}})}
   catch(e){}}
@@ -8698,7 +8709,7 @@ const DFLD=["done","wip","src","on","ckp","ckpm","pw","dmt"];
 // an open villa takes in changes made on other phones as they arrive
 function vsRemote(){const v=villa();if(!v||!loadedVilla||String(loadedVilla)!=String(v))return;if(openBusy())return;const k=vkey(String(v));if(syDirty(k))return;const r=SITE[k];if(!r||!(r.v>=3)||!r.leaves)return;
   const ch=LEAVES.some(u=>{const x=r.leaves[u.id];if(!x)return false;return dSig(u)!==dSig(x)||JSON.stringify(u.chk||{})!==JSON.stringify(x.chk||{})});if(!ch)return;
-  const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&!$("fxDlg").contains(a))return;apply(r,false);try{render()}catch(e){}vsSoon()}
+  const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&!$("fxDlg").contains(a))return;const mm=syMerge(snapshot(),r);apply(mm,false);try{render()}catch(e){}if(JSON.stringify(mm.leaves)!==JSON.stringify(r.leaves))queueSave();vsSoon()}
 let vsT=null;function vsSoon(){clearTimeout(vsT);vsT=setTimeout(()=>{try{if(view=="U")renderVst();else if(view=="S")paintMap();else if(view=="O")renderOverview();else if(["T","L","R","W","N"].includes(view))scRefresh();else if(view=="P"||view=="C")render()}catch(e){}},250)}
 // ---- 2. the PM's choices for finishing an activity, used by approvals, the site diary and the status page ----
 const BKR=["Fill the checklist","Add or retake photos","Re-verify on site","Other"];
@@ -9296,6 +9307,15 @@ const clScroller=el=>{let s=el.parentElement;while(s&&s!==document.body){const o
 let clTapK=null;$("cl").addEventListener("click",e=>{const li=e.target.closest("li[data-k]");clTapK=li?li.dataset.k:null},true);
 {const a0=afterChk;afterChk=function(u){window.__lqHold=performance.now()+600;const k=clTapK;clTapK=null;const q=k?`#cl li[data-k="${CSS.escape(k)}"]`:null;const li=q&&document.querySelector(q);if(li){try{clScroller(li).style.overflowAnchor="none"}catch(e){}}const t0=li?li.getBoundingClientRect().top:null;
   const r=a0.apply(this,arguments);try{if(typeof ckPaint=="function")ckPaint()}catch(e){}if(t0!=null){const n=document.querySelector(q);if(n){const d=n.getBoundingClientRect().top-t0;try{if(Math.abs(d)>1)clScroller(n).scrollTop+=d}catch(e){}}const sc=clScroller(n||li);requestAnimationFrame(()=>requestAnimationFrame(()=>{try{sc.style.overflowAnchor=""}catch(e){}}))}return r}}
+// ---------- v72: tell people when a new version is out, so nobody keeps working on an old one ----------
+const APPV="6.68.0";
+(function(){if(!("serviceWorker" in navigator))return;let shown=false;
+  async function chk(){if(shown||!navigator.onLine||location.protocol!="https:"||!navigator.serviceWorker.controller)return;try{const r=await fetch("sw.js",{cache:"no-store"});if(!r.ok)return;const m=(await r.text()).match(/ak-checklists-([0-9.]+)/);if(!m||m[1]===APPV)return;
+      shown=true;const b=document.createElement("button");b.type="button";b.id="updBtn";b.textContent="A new version of the app is ready · Update";
+      b.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 84px);z-index:400;min-height:44px;padding:0 18px;border-radius:999px;border:0;background:var(--acc,#d2571d);color:#fff;font:600 14px/1 inherit;box-shadow:0 10px 30px -8px rgba(0,0,0,.5);cursor:pointer";
+      b.onclick=async()=>{b.disabled=true;b.textContent="Updating…";try{const g=await navigator.serviceWorker.getRegistration();if(g)await g.update()}catch(e){}setTimeout(()=>location.reload(),600)};document.body.appendChild(b)}catch(e){}}
+  setTimeout(chk,8000);setInterval(chk,10*60*1000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)chk()})})();
+
 // ---------- v67 (screens): "Completed by client" is shown, counted as done, and can't be touched ----------
 {const st=document.createElement("style");st.textContent=`
 .cbban{display:flex;gap:12px;align-items:flex-start;margin:0 0 12px;padding:12px 14px;border-radius:16px;background:color-mix(in srgb,var(--ok) 12%,var(--well));border:1px solid color-mix(in srgb,var(--ok) 40%,var(--line))}
