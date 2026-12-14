@@ -3212,7 +3212,10 @@ function shrink(file){return new Promise(res=>{const url=URL.createObjectURL(fil
     c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);c.toBlob(b=>res(b||file),"image/jpeg",ASSETS?.82:.6)};
   im.onerror=()=>{URL.revokeObjectURL(url);res(file)};im.src=url})}
 const toDataURL=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(b)});
-async function addPhotos(files){const t=phTarget;phTarget=null;if(!t||!files.length)return;const {u,k}=t;const xdf=String(k).startsWith("xd:")?(u.xd||[]).find(z=>"xd:"+z.id==k):null;let ok=0,err="";const msgEl=t.after?$("dfmsg"+u.id+k):null;
+// v71: a change made on this phone is never overwritten by a sync that started before it was saved (photos vanished a few seconds after being added)
+var LEDIT=0,PHBUSY=0;function openBusy(){return !!saveT||PHBUSY>0}
+async function addPhotos(files){const t=phTarget;phTarget=null;if(!t||!files.length)return;PHBUSY++;LEDIT++;try{return await addPhotos0(t,files)}finally{PHBUSY--;LEDIT++}}
+async function addPhotos0(t,files){const {u,k}=t;const xdf=String(k).startsWith("xd:")?(u.xd||[]).find(z=>"xd:"+z.id==k):null;let ok=0,err="";const msgEl=t.after?$("dfmsg"+u.id+k):null;
   document.querySelectorAll(".phb").forEach(b=>b.disabled=true);$("lockmsg").className="note";$("lockmsg").textContent="Uploading photo…";
   for(const f of files){try{const b=await shrink(f);const oid=Date.now().toString(36)+Math.random().toString(36).slice(2,8);const rec={at:new Date().toISOString(),by:u.by||"",oid};
       try{await IDB.put("orig:"+oid,{b:f,at:Date.now(),v:villa(),l:u.id,name:f.name||""})}catch(x){}
@@ -3261,8 +3264,8 @@ function apply(s,keepPlanOnly){
   if(!keepPlanOnly&&!Array.isArray(s.groups)){const gs=[];gFill(gs,new Set(),false);GROUPS=gs}
 }
 function status(t){$("sv").textContent=t}
-function queueSave(){clearTimeout(saveT);status("Saving…");saveT=setTimeout(saveNow,900)}
-function saveNow(){if(typeof syStamp=="function")syStamp();const v=villa(),s=snapshot();if(v){SITE[vkey(v)]=s;if(view=="S")paintMap();else if(view=="O")renderOverview()}
+function queueSave(){LEDIT++;clearTimeout(saveT);status("Saving…");saveT=setTimeout(saveNow,900)}
+function saveNow(){clearTimeout(saveT);saveT=null;if(typeof syStamp=="function")syStamp();const v=villa(),s=snapshot();if(v){SITE[vkey(v)]=s;if(view=="S")paintMap();else if(view=="O")renderOverview()}
   spQueueReports();
   const lsOk=ls.set("amr-planner:"+(v?vkey(v):"_draft"),JSON.stringify(s));ls.set("amr-planner:last",v);
   if(!lsOk&&!DB){status("This browser's storage is full, so the latest changes (often photos) were not saved. Remove some photos or use the published planner.");return}
@@ -5363,6 +5366,7 @@ async function syFlush(){if(SY.busy)return;if(!DB||!navigator.onLine){syPill();r
   SY.busy=true;SY.err="";syPill();
   try{for(const k of Object.keys(SY.dirty)){const t=SY.dirty[k];
       if(k.startsWith("w:")){await wkPush(k.slice(2));syClear(k,t);continue}
+      const e0=LEDIT;{const v0=villa();if(v0&&vkey(v0)==k&&saveT){clearTimeout(saveT);saveT=null;try{saveNow()}catch(e){}}}
       let s=null;try{s=JSON.parse(ls.get("amr-planner:"+k)||"null")}catch(e){}
       if(!s){syClear(k,t);continue}
       await syUpload(s);
@@ -5370,7 +5374,7 @@ async function syFlush(){if(SY.busy)return;if(!DB||!navigator.onLine){syPill();r
       const m=r&&r.v>=3?syMerge(s,r):s;m.saved=m.saved||new Date().toISOString();
       await DB.doc("villas/"+k).set(m);
       if(SY.dirty[k]===t){ls.set("amr-planner:"+k,JSON.stringify(m));SITE[k]=m;syClear(k,t);
-        const v=villa();if(v&&vkey(v)==k&&LEAVES.some(u=>JSON.stringify(s.leaves[u.id])!==JSON.stringify(m.leaves[u.id]))){apply(m,false);render()}}
+        const v=villa();if(v&&vkey(v)==k&&LEAVES.some(u=>JSON.stringify(s.leaves[u.id])!==JSON.stringify(m.leaves[u.id]))){if(!openBusy()&&LEDIT===e0){apply(m,false);render()}}}
       syFixOpen()}
     SY.last=new Date().toISOString();ls.set("ak-synced",SY.last)}
   catch(e){SY.err=e&&e.code=="invalid_argument"?"readonly":e&&e.code=="signin"?"signin":(e&&e.message)||"failed";syKick(45000)}
@@ -8692,7 +8696,7 @@ const DFLD=["done","wip","src","on","ckp","ckpm","pw","dmt"];
   if(open){const u=LEAF[id];if(u){u.dmt=t;changed();saveNow()}}else{const k=vkey(String(n)),s=SITE[k];if(s&&s.leaves&&s.leaves[id]){s.leaves[id].dmt=t;ls.set("amr-planner:"+k,JSON.stringify(s))}}vsSoon();return r}}
 {const l0=leafSet;leafSet=function(n,id,fn){return l0.call(this,n,id,x=>{fn(x);x.dmt=nowI()})}}
 // an open villa takes in changes made on other phones as they arrive
-function vsRemote(){const v=villa();if(!v||!loadedVilla||String(loadedVilla)!=String(v))return;const k=vkey(String(v));if(syDirty(k))return;const r=SITE[k];if(!r||!(r.v>=3)||!r.leaves)return;
+function vsRemote(){const v=villa();if(!v||!loadedVilla||String(loadedVilla)!=String(v))return;if(openBusy())return;const k=vkey(String(v));if(syDirty(k))return;const r=SITE[k];if(!r||!(r.v>=3)||!r.leaves)return;
   const ch=LEAVES.some(u=>{const x=r.leaves[u.id];if(!x)return false;return dSig(u)!==dSig(x)||JSON.stringify(u.chk||{})!==JSON.stringify(x.chk||{})});if(!ch)return;
   const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&!$("fxDlg").contains(a))return;apply(r,false);try{render()}catch(e){}vsSoon()}
 let vsT=null;function vsSoon(){clearTimeout(vsT);vsT=setTimeout(()=>{try{if(view=="U")renderVst();else if(view=="S")paintMap();else if(view=="O")renderOverview();else if(["T","L","R","W","N"].includes(view))scRefresh();else if(view=="P"||view=="C")render()}catch(e){}},250)}
