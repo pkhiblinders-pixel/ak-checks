@@ -9469,7 +9469,7 @@ let clTapK=null;$("cl").addEventListener("click",e=>{const li=e.target.closest("
 {const a0=afterChk;afterChk=function(u){window.__lqHold=performance.now()+600;const k=clTapK;clTapK=null;const q=k?`#cl li[data-k="${CSS.escape(k)}"]`:null;const li=q&&document.querySelector(q);if(li){try{clScroller(li).style.overflowAnchor="none"}catch(e){}}const t0=li?li.getBoundingClientRect().top:null;
   const r=a0.apply(this,arguments);try{if(typeof ckPaint=="function")ckPaint()}catch(e){}if(t0!=null){const n=document.querySelector(q);if(n){const d=n.getBoundingClientRect().top-t0;try{if(Math.abs(d)>1)clScroller(n).scrollTop+=d}catch(e){}}const sc=clScroller(n||li);requestAnimationFrame(()=>requestAnimationFrame(()=>{try{sc.style.overflowAnchor=""}catch(e){}}))}return r}}
 // ---------- v72: tell people when a new version is out, so nobody keeps working on an old one ----------
-const APPV="6.72.0";
+const APPV="6.73.0";
 (function(){if(!("serviceWorker" in navigator))return;let shown=false;
   async function chk(){if(shown||!navigator.onLine||location.protocol!="https:"||!navigator.serviceWorker.controller)return;try{const r=await fetch("sw.js",{cache:"no-store"});if(!r.ok)return;const m=(await r.text()).match(/ak-checklists-([0-9.]+)/);if(!m||m[1]===APPV)return;
       shown=true;const b=document.createElement("button");b.type="button";b.id="updBtn";b.textContent="A new version of the app is ready · Update";
@@ -9826,6 +9826,83 @@ document.addEventListener("click",e=>{if(e.target.closest&&e.target.closest("[da
 {const rr=renderRd;renderRd=function(){rr.apply(this,arguments);const box=$("viewR");if(!box)return;box.querySelectorAll("tr[data-rdv][data-rdl]").forEach(tr=>{const f=finOf(+tr.dataset.rdv,+tr.dataset.rdl);if(!f||f.k=="done"||f.k=="client"||tr.querySelector(".rdfin"))return;const c=tr.children[4]||tr.lastElementChild,b=c&&c.querySelector(".rdpm"),h=` <span class="aprc pend rdfin">${f.k=="appr"?"Finished · waiting for approval":"Finished "+fmtD(f.on)}</span>`;if(b)b.insertAdjacentHTML("beforebegin",h);else if(c)c.insertAdjacentHTML("beforeend",h)})}}
 for(const k in VPC)delete VPC[k];PLOTS.forEach(n=>statsCache[n]=null);
 try{if(["T","L"].includes(view))renderWk(view);else if(view=="G")renderOg();else if(view=="R")renderRd()}catch(e){}
+
+// ---------- v77: the Photos tab opens on every photo of the villa, as a tree: villa > stage > activity > before / during / after ----------
+var PTR={L:[],ph:"",cl:new Set(),url:new Map(),io:null,h:""},LBG=null;
+VPS.tree=true;
+const PTB=[["P","Before"],["D","During"],["A","After"],["X","Defects and other"]];
+// all photos of one activity: villa status photos, checklist point photos, rectified defects, extra defects, debit notes
+function ptOf(u){const out=[],seen=new Set();let it=[];try{it=items(u)}catch(e){}const at=new Map(it.map((x,i)=>[x.k,[x.ph,i+1]]));
+  const add=(q,b,cap)=>{if(!q||typeof q!="object"||!(q.id||q.oid))return;const k=q.oid||q.id;if(seen.has(k))return;seen.add(k);out.push({q,b,cap,u})};
+  const own=(o,b,cap)=>{for(const k in o||{})if(Array.isArray(o[k]))o[k].forEach(q=>{if(q&&typeof q=="object"&&q.at&&(q.oid||q.id))add(q,b,cap)})};
+  for(const k in u.ph||{}){const A=u.ph[k]||[],s=String(k),x=at.get(k);if(s.slice(0,4)=="act:")A.forEach(q=>add(q,PHS[s.slice(4)]?s.slice(4):"X",PHS[s.slice(4)]||"Photo"));else A.forEach(q=>add(q,x?x[0]:"X",x?`${PHS[x[0]]||""} · checklist point ${x[1]}`:"Checklist photo"))}
+  for(const k in u.df||{}){const d=u.df[k],x=at.get(k);if(d&&!d.del)own(d,"X",x?`Point ${x[1]} · defect rectified`:"Defect rectified")}
+  (u.xd||[]).forEach(d=>{if(d&&!d.del)own(d,"X","Defect: "+(d.t||""))});(u.dn||[]).forEach(d=>{if(d&&!d.del)own(d,"X","Debit note")});
+  return out.sort((a,b)=>String(a.q.at||"").localeCompare(String(b.q.at||"")))}
+function ptSrc(q){let s="";try{s=phSrc(q)}catch(e){}return s||PTR.url.get(q.id)||""}
+function ptLoad(q){const s=ptSrc(q);if(s)return Promise.resolve(s);if(!SP||!SP.blob||!q.id)return Promise.reject(new Error("offline"));return SP.blob(q.id).then(b=>{let u=PTR.url.get(q.id);if(!u){u=URL.createObjectURL(b);PTR.url.set(q.id,u)}return u})}
+function renderTree(){const box=$("viewU");if(!box)return;const v=villa();if(!v){VPS.tree=false;try{renderVph()}finally{VPS.tree=true}return}
+  if(PTR.v!==String(v)){PTR.v=String(v);PTR.cl.clear();PTR.ph="";box.scrollTop=0}
+  const all=LEAVES.map(u=>({u,P:ptOf(u)})).filter(x=>x.P.length),n=all.reduce((a,x)=>a+x.P.length,0),cnt={};PTB.forEach(([k])=>cnt[k]=0);all.forEach(x=>x.P.forEach(p=>cnt[p.b]++));
+  if(PTR.ph&&!cnt[PTR.ph])PTR.ph="";const F=PTR.ph,L=[];const shown=F?all.map(x=>({u:x.u,P:x.P.filter(p=>p.b==F)})).filter(x=>x.P.length):all;
+  const fig=p=>{const i=L.push(p)-1,s=ptSrc(p.q),q=p.q,w=[q.by&&String(q.by).split(" ")[0],q.at?fmtS(new Date(q.at)):""].filter(Boolean).join(" · ");
+    return`<button type="button" class="ptf" data-pti="${i}" aria-label="View photo: ${esc(p.u.n)}, ${esc(p.cap)}${w?", "+esc(w):""}"><img${s?` src="${esc(s)}"`:""} alt="" loading="lazy"><span>${q.pend?"Waiting to upload":esc(w)}</span></button>`};
+  const chev='<svg class="ico ptv" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+  const act=({u,P})=>{const k="a"+u.id,op=!PTR.cl.has(k),st=vpStat(v,u),lk=cbLocked(v,u.id);
+    const cols=PTB.map(([b,t])=>{const A=P.filter(p=>p.b==b);if(!A.length&&(F||lk||b=="X"))return"";return`<div class="ptp${A.length?"":" none"}"><h4>${t}<b>${A.length||"No photo yet"}</b></h4>${A.length?`<div class="ptg">${A.map(fig).join("")}</div>`:""}</div>`}).join("");
+    return`<li class="pta"><div class="ptah"><button type="button" class="ptn" data-ptc="${k}" aria-expanded="${op}"><span class="cpti sm">${cpIcon(u)}</span><span class="ptt"><b>${esc(u.n)}</b><small>${esc(u.stn)} · ${st[1]}</small></span><span class="ptc">${P.length}</span>${chev}</button>${lk||!PHOK?"":`<button type="button" class="fxb sm" data-pta="${u.id}" aria-label="Add photos to ${esc(u.n)}">Add</button>`}</div>${op?`<div class="ptps${F||lk?" few":""}">${cols}</div>`:""}</li>`};
+  const stages=SEQ.map(q=>({q,A:shown.filter(x=>x.u.si==q.i)})).filter(x=>x.A.length);
+  const tree=stages.map(({q,A})=>{const k="s"+q.i,op=!PTR.cl.has(k),m=A.reduce((a,x)=>a+x.P.length,0);return`<li class="pts" style="--sc:${scol(q.i)}"><button type="button" class="ptn pth" data-ptc="${k}" aria-expanded="${op}"><i class="ptd"></i><span class="ptt"><b>${esc(q.n)}</b><small>${plur(A.length,"activity","activities")}</small></span><span class="ptc">${m}</span>${chev}</button>${op?`<ul>${A.map(act).join("")}</ul>`:""}</li>`}).join("");
+  const keys=shown.map(x=>"a"+x.u.id),open=keys.some(k=>!PTR.cl.has(k));
+  const h=`<div class="fxin"><section class="fxp"><div class="wkhd"><div><h2 class="rdh" style="margin:0">${VN(esc(v))} photos</h2><p class="fxsm" style="margin:4px 0 0">${n?`${plur(n,"photo")} from ${plur(all.length,"activity","activities")}. Tap a photo to open it.`:"No photos for this villa yet."}</p></div><div class="pthb"><button type="button" class="fxb sm pri" id="ptAdd">Add photos</button><button type="button" class="fxb sm" id="vpList">Change status</button></div></div>
+    ${n?`<div class="ptfl"><div class="dtabs" role="group" aria-label="Show">${[["","All",n],...PTB.map(([k,t])=>[k,t,cnt[k]])].filter(x=>x[2]).map(([k,t,c])=>`<button type="button" data-ptf="${k}" aria-pressed="${F==k}" aria-selected="${F==k}">${t} <em>${c}</em></button>`).join("")}</div><button type="button" class="fxb sm fxgh" id="ptAll">${open?"Close all activities":"Open all activities"}</button></div>`:""}</section>
+    ${n?`<section class="fxp ptw"><div class="ptr"><span class="ptri"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6"/></svg></span><b>${VN(esc(v))}</b><span class="ptc">${L.length||shown.reduce((a,x)=>a+x.P.length,0)}</span></div><ul class="pt">${tree}</ul></section>`:`<section class="fxp"><div class="fxempty">Photos added to an activity, its checklist or a defect appear here.</div></section>`}</div>`;
+  PTR.L=L;PTR.keys=keys;
+  // nothing new: leave the screen as it is, so a background sync never makes the photos blink
+  const g=h.replace(/ src="[^"]*"/g,"");if(PTR.h===g&&box.querySelector("#ptAdd"))return;PTR.h=g;const y=box.scrollTop;box.innerHTML=h;box.scrollTop=y;
+  $("ptAdd").onclick=()=>ptGo(null);$("vpList").onclick=()=>{VPS.mode="list";VST.g=null;renderVst()};
+  if($("ptAll"))$("ptAll").onclick=()=>{const o=PTR.keys.some(k=>!PTR.cl.has(k));PTR.keys.forEach(k=>o?PTR.cl.add(k):PTR.cl.delete(k));renderTree()};
+  if(PTR.io)PTR.io.disconnect();const fill=f=>{const p=PTR.L[+f.dataset.pti],i=f.querySelector("img");if(!p||!i||i.getAttribute("src"))return;ptLoad(p.q).then(s=>{i.src=s}).catch(()=>f.classList.add("off"))};
+  const W=[...box.querySelectorAll(".ptf")].filter(f=>!f.querySelector("img").getAttribute("src"));
+  if("IntersectionObserver" in window){PTR.io=new IntersectionObserver(E=>E.forEach(e=>{if(e.isIntersecting){PTR.io.unobserve(e.target);fill(e.target)}}),{rootMargin:"400px"});W.forEach(f=>PTR.io.observe(f))}else W.forEach(fill)}
+function ptGo(id){VPS.tree=false;VPS.v=String(villa());VPS.f="";if(id&&LEAF[id]){VPS.sel=+id;VPS.g=LEAF[id].si;sel=LEAF[id]}else{VPS.sel=null;VPS.g=null}renderVph();const n=id&&document.querySelector(`#viewU [data-vp="${id}"]`);if(n)n.scrollIntoView({block:"start"});else $("viewU").scrollTop=0}
+document.addEventListener("click",e=>{const t=e.target.closest&&e.target.closest("#viewU [data-ptc],#viewU [data-pta],#viewU [data-ptf],#viewU [data-pti]");if(!t)return;const d=t.dataset;
+  if(d.pti!=null)return ptShow(PTR.L,+d.pti);if(d.pta)return ptGo(+d.pta);
+  if(d.ptf!=null){PTR.ph=d.ptf;renderTree();return}
+  if(PTR.cl.has(d.ptc))PTR.cl.delete(d.ptc);else PTR.cl.add(d.ptc);renderTree();const b=document.querySelector(`#viewU [data-ptc="${d.ptc}"]`);if(b)b.focus({preventScroll:true})});
+{const r0=renderVph;renderVph=function(){if(VPS.tree)return renderTree();r0.apply(this,arguments);const b=$("vpList");if(b&&!$("ptBack")){const x=document.createElement("button");x.type="button";x.id="ptBack";x.className="fxb sm pri";x.textContent="All photos";x.onclick=()=>{VPS.tree=true;PTR.h="";renderVph()};const w=document.createElement("div");w.className="pthb";b.before(w);w.append(x,b)}}}
+{const sv=setView;setView=function(v){if(v=="U"&&view!="U")VPS.tree=true;return sv.apply(this,arguments)}}
+// ---- viewer: next and previous through the same photos ----
+{const L=$("lbx");L.insertAdjacentHTML("beforeend",`<button type="button" class="lbn p" id="lbP" aria-label="Previous photo" hidden>‹</button><button type="button" class="lbn n" id="lbN" aria-label="Next photo" hidden>›</button>`);
+  $("lbP").onclick=e=>{e.stopPropagation();ptStep(-1)};$("lbN").onclick=e=>{e.stopPropagation();ptStep(1)};
+  new MutationObserver(()=>{if(L.hidden){LBG=null;$("lbP").hidden=$("lbN").hidden=true}}).observe(L,{attributes:true,attributeFilter:["hidden"]});
+  let x0=null;L.addEventListener("touchstart",e=>{x0=e.touches.length==1?e.touches[0].clientX:null},{passive:true});L.addEventListener("touchend",e=>{if(x0==null||!LBG)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>50&&!(window.visualViewport&&visualViewport.scale>1.05))ptStep(dx<0?1:-1)},{passive:true})}
+document.addEventListener("keydown",e=>{if(!LBG)return;if(e.key=="ArrowRight")ptStep(1);else if(e.key=="ArrowLeft")ptStep(-1);else if(e.key=="Escape")$("lbx").hidden=true;else return;e.preventDefault()});
+function ptStep(k){if(LBG)ptShow(LBG.L,LBG.i+k)}
+function ptShow(L,i){const p=L[i];if(!p)return;const I=$("lbxI"),me=LBG={L,i};$("lbxP").textContent=`${i+1} of ${L.length} · `+phLbl(p.q,`${p.u.n} · ${p.cap}`);I.alt=p.u.n;const s=ptSrc(p.q);if(s)I.src=s;else{I.removeAttribute("src");ptLoad(p.q).then(s=>{if(LBG===me)I.src=s}).catch(()=>{if(LBG===me)$("lbxP").textContent="This photo could not be loaded. Check your connection."})}
+  const was=$("lbx").hidden;$("lbx").hidden=false;$("lbP").hidden=i<=0;$("lbN").hidden=i>=L.length-1;if(was)$("lbxC").focus()}
+{const st=document.createElement("style");st.textContent=`
+.pthb{display:flex;gap:8px;flex-wrap:wrap}.ptfl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:14px}.ptfl .dtabs{display:flex;flex-wrap:wrap;width:auto}.ptfl .dtabs button{flex:0 0 auto;white-space:nowrap}.ptfl em{font-style:normal;opacity:.65;font-variant-numeric:tabular-nums}
+.ptr{display:flex;align-items:center;gap:12px;font-size:17px}.ptri{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--ink);color:var(--base);flex:none}.ptri .ico{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8}
+.ptc{margin-left:auto;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;color:var(--mute);background:var(--well);border-radius:99px;padding:3px 10px;flex:none}.ptr .ptc{margin-left:0}
+.pt,.pt ul{list-style:none;margin:0;padding:0}.pt{--l:color-mix(in srgb,var(--ink) 26%,transparent);padding-left:20px}
+.pt li{position:relative;padding:12px 0 0 26px}
+.pt li::before{content:"";position:absolute;left:0;top:0;width:18px;height:36px;border-left:2px solid var(--l);border-bottom:2px solid var(--l);border-bottom-left-radius:12px}
+.pt li:not(:last-child)::after{content:"";position:absolute;left:0;top:0;bottom:0;border-left:2px solid var(--l)}
+.pts>ul{--l:var(--sc);padding-left:14px}
+.ptn{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:4px 10px;border:0;border-radius:12px;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}.ptn:hover{background:var(--well)}
+.pth{background:color-mix(in srgb,var(--sc) 13%,transparent)}.pth:hover{background:color-mix(in srgb,var(--sc) 20%,transparent)}
+.ptd{width:12px;height:12px;border-radius:50%;background:var(--sc);flex:none}.ptt{min-width:0;flex:1}.ptt b{display:block;font-size:14.5px;line-height:1.3}.ptt small{display:block;font-size:12px;color:var(--mute)}
+.ptv{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;transition:transform .15s}.ptn[aria-expanded="false"] .ptv{transform:rotate(-90deg)}
+.ptah{display:flex;align-items:center;gap:8px}.ptah .fxb{flex:none}
+.ptps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 18px;padding:8px 10px 6px 24px}.ptps.few{grid-template-columns:1fr}
+.ptp{min-width:0;border-top:2px solid var(--sc);padding-top:7px}.ptp.none{border-top:2px dashed var(--line)}.ptp h4{margin:0 0 8px;font-size:12.5px;display:flex;justify-content:space-between;gap:8px}.ptp h4 b{font-weight:600;color:var(--mute)}
+.ptg{display:grid;grid-template-columns:repeat(auto-fill,minmax(116px,1fr));gap:7px}.few .ptg{grid-template-columns:repeat(auto-fill,minmax(116px,150px))}
+.ptf{position:relative;aspect-ratio:1;border:0;padding:0;border-radius:11px;overflow:hidden;background:var(--line);cursor:zoom-in}.ptf img{width:100%;height:100%;object-fit:cover;display:block}.ptf img:not([src]){visibility:hidden}
+.ptf span{position:absolute;inset:auto 0 0;padding:14px 6px 4px;font-size:10.5px;line-height:1.2;color:#fff;text-align:left;background:linear-gradient(transparent,rgba(0,0,0,.78))}.ptf.off::before{content:"Not on this device";position:absolute;inset:0;display:grid;place-items:center;padding:6px;font-size:11px;color:var(--mute);text-align:center}
+#lbx .lbn{position:absolute;top:50%;width:48px;height:48px;margin-top:-24px;padding:0!important;border-radius:50%!important;border:0;font-size:28px;line-height:1;color:#fff!important;background:rgba(0,0,0,.55)!important;z-index:2}#lbx .lbn.p{left:12px;right:auto}#lbx .lbn.n{right:12px}
+@media(max-width:760px){.pt{padding-left:4px}.pt li{padding-left:16px}.pt li::before{width:11px}.pts>ul{padding-left:4px}.ptps{grid-template-columns:1fr;padding:6px 0 4px 6px;gap:10px}.ptp.none h4{margin:0}.ptg,.few .ptg{grid-template-columns:repeat(3,minmax(0,1fr))}.pta .cpti{display:none}.ptn{padding:4px 6px}}`;document.head.appendChild(st)}
+if(view=="U")try{renderVst()}catch(e){}
 
 // installed app: register the offline cache
 if(window.AKAPP&&"serviceWorker" in navigator&&(location.protocol=="https:"||location.hostname=="localhost")){navigator.serviceWorker.register("sw.js").catch(()=>{})}
