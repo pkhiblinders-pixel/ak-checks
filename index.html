@@ -3258,7 +3258,7 @@ var LSFULL=false;
 function wkDays(all){const S=new Set();const add=k=>{if(k&&k.startsWith("ak-work:")&&(all||/^ak-work:\d{4}-\d\d-\d\d$/.test(k)))S.add(k.slice(8))};try{for(let i=0;i<localStorage.length;i++)add(localStorage.key(i))}catch(e){}LSMEM.forEach((v,k)=>add(k));return[...S].sort()}
 function lsPrune(){let n=0;try{const keep=new Date(Date.now()-21*864e5).toISOString().slice(0,10);const ks=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^ak-(work|day):\d{4}-\d\d-\d\d$/.test(k)&&k.slice(-10)<keep)ks.push(k)}ks.forEach(k=>{if(k.startsWith("ak-work:")){try{if(typeof SY!="undefined"&&SY&&SY.dirty&&SY.dirty["w:"+k.slice(8)])return}catch(e){}if(!LSMEM.has(k))LSMEM.set(k,localStorage.getItem(k))}localStorage.removeItem(k);n++})}catch(e){}return n}
 const LSMEM=new Map();// values the browser had no room for: kept here so the app never reads back an older copy
-const ls={get(k){if(LSMEM.has(k))return LSMEM.get(k);try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v);LSMEM.delete(k);LSFULL=false;return true}catch(e){if(lsPrune()){try{localStorage.setItem(k,v);LSMEM.delete(k);LSFULL=false;return true}catch(e2){}}LSMEM.set(k,String(v));LSFULL=true;return false}}};
+const ls={get(k){if(LSMEM.has(k))return LSMEM.get(k);try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){if(String(k).startsWith("ak-work:"))APV++;try{localStorage.setItem(k,v);LSMEM.delete(k);LSFULL=false;return true}catch(e){if(lsPrune()){try{localStorage.setItem(k,v);LSMEM.delete(k);LSFULL=false;return true}catch(e2){}}LSMEM.set(k,String(v));LSFULL=true;return false}}};
 function snapshot(){const L={};LEAVES.forEach(u=>{L[u.id]={d:u.d,done:u.done,wip:u.wip,src:u.src,chk:u.chk,ph:u.ph,df:u.df,xd:u.xd,dn:u.dn||[],custom:u.custom,by:u.by,rem:u.rem,on:u.on}});
   return{v:3,dv:2,villa:villa(),start:$("sd").value,skipSun:$("sun").checked,leaves:L,groups:GROUPS.map(g=>g.map(u=>u.id)),tg:{...STGT},saved:nowISO()}}
 function apply(s,keepPlanOnly){
@@ -3474,15 +3474,37 @@ let VSN=null;const SCHC={raw:null,m:new Map()};
 function schedMap(){const d=iso(new Date());let raw="";try{raw=ls.get("ak-work:"+d)||""}catch(e){}if(raw!==SCHC.raw||SCHC.d!==d){SCHC.raw=raw;SCHC.d=d;SCHC.m=new Map();
   try{const w=raw?JSON.parse(raw):null;(w&&w.rows||[]).forEach(r=>{if(r.kind=="plan"&&!r.del&&LEAF[r.leaf]){const k=+r.v;if(!SCHC.m.has(k))SCHC.m.set(k,new Set());SCHC.m.get(k).add(+r.leaf)}})}catch(e){}}return SCHC.m}
 const schedToday=n=>schedMap().get(+n)||new Set();
+// v76: is this activity finished on site? client | done | appr (waiting for the PM) | fin (finish date entered) | null
+var APV=0,APC=null,TYT=0,bgT=null;
+function aprIdx(){const d=iso(new Date());if(APC&&APC.v===APV&&APC.d===d)return APC;const last=new Map(),by={};
+  try{for(const k of wkDays())(wkLoad(k).rows||[]).forEach(r=>{if(r.kind!="apr"||r.del)return;const q=(+r.v)+"|"+(+r.leaf),x=last.get(q);const p=r.st=="pend";
+    if(!x||(p&&x.st!="pend")||(p===(x.st=="pend")&&String(r.mt||"")>String(x.mt||"")))last.set(q,{...r,d:k})})}catch(e){}
+  last.forEach((r,q)=>{const n=+r.v;(by[n]=by[n]||[]).push(r.leaf+r.st+(r.on||"")+(r.mt||""))});return APC={v:APV,d,last,by}}
+const finSig=n=>{try{return(aprIdx().by[+n]||[]).join()+iso(new Date())}catch(e){return""}};
+function finOf(n,id,x){n=+n;id=+id;const u=LEAF[id];if(!u)return null;if(cbLocked(n,id))return{k:"client",on:""};
+  if(x===undefined)x=loadedVilla&&String(loadedVilla)==String(n)?u:(((getState(n)||{}).leaves||{})[id]||null);
+  if(x&&x.done)return{k:"done",on:x.src=="sheet"||x.src=="client"?"":String(x.on||"").slice(0,10)};
+  const r=aprIdx().last.get(n+"|"+id),t=iso(new Date()),ae=x&&/^\d{4}-\d\d-\d\d$/.test(x.ae||"")&&x.ae<=t&&!(x.as&&x.as>x.ae)?x.ae:"";
+  if(r&&r.st=="pend")return{k:"appr",on:ae||String(r.on||r.d||"").slice(0,10)};
+  if(!x)return null;const pa=x.pa||{},P=Object.values(pa).filter(Boolean);if(P.some(q=>q.st=="back"))return null;
+  // the After-work stage is with the PM or approved, and so is every other stage that has points
+  if(pa.A&&(pa.A.st=="pend"||pa.A.st=="ok")){const v=Object.assign(Object.create(u),{chk:x.chk||{},df:x.df||{},pa,done:false,src:"",custom:x.custom||[]});let all=false;try{all=paPh(v).every(p=>/^(pend|ok)$/.test(paState(v,p)))}catch(e){}if(all)return{k:"appr",on:ae||iso(new Date(pa.A.at||Date.now()))}}
+  if(ae&&!(r&&String(r.mt||"")>String(x.aem||"")))return{k:"fin",on:ae};return null}
+// finished on site but not yet marked completed, for one villa
+function finSet(n,L){const o=new Set();LEAVES.forEach(u=>{const f=finOf(n,u.id,L?L[u.id]||null:undefined);if(f&&(f.k=="appr"||f.k=="fin"))o.add(u.id)});return o}
+// someone is typing or has a date picker open: background updates wait instead of redrawing the screen under them
+function busyTyping(){const a=document.activeElement;return!!(a&&(/TEXTAREA|SELECT/.test(a.tagName)||(a.tagName=="INPUT"&&!/checkbox|radio|button|file|submit|range/.test(a.type)))&&Date.now()-TYT<(a.type=="date"||a.type=="month"?60000:20000))}
+function bgDraw(){clearTimeout(bgT);if(busyTyping()){bgT=setTimeout(bgDraw,1500);return}if(view=="T"||view=="L")renderWk(view);else if(view=="R")renderRd();else if(view=="G")renderOg()}
 function villaStats(s){
   const D={},DN={},WP={};
   const old=!!s&&(s.dv||1)<2;LEAVES.forEach(u=>{const x=s&&s.leaves&&s.leaves[u.id];const dv=x?+(old&&x.d==DEF1[u.id]?u.def:(x.d??u.def)):u.def;D[u.id]=Number.isFinite(dv)?Math.max(0,Math.min(999,Math.round(dv))):u.def;DN[u.id]=!!(x&&x.done)||(u.id==204&&inf204(s,x));WP[u.id]=!DN[u.id]&&!!(x&&(x.wip||(x.chk&&Object.keys(x.chk).length)))});
   {const sn=s&&s.villa||VSN;if(sn!=null)schedToday(sn).forEach(id=>{if(!DN[id])WP[id]=true})}
+  let FX=new Set();{const sn=s&&s.villa||VSN;if(sn!=null&&s&&s.leaves)try{FX=finSet(sn,s.leaves)}catch(e){}}
   let gl=s&&Array.isArray(s.groups)?s.groups:null;
   const seen=new Set(),G=(gl||[]).map(g=>(Array.isArray(g)?g:[]).filter(id=>LEAF[id]&&!seen.has(id)&&seen.add(id))).filter(g=>g.length);
   gFill(G,seen,true);
   const T={};let t=0,rem=0;
-  G.forEach(g=>{g.forEach(id=>T[id]=t);t+=Math.max(...g.map(id=>D[id]));rem+=Math.max(0,...g.map(id=>DN[id]?0:WP[id]?Math.ceil(D[id]/2):D[id]))});
+  G.forEach(g=>{g.forEach(id=>T[id]=t);t+=Math.max(...g.map(id=>D[id]));rem+=Math.max(0,...g.map(id=>DN[id]||FX.has(+id)?0:WP[id]?Math.ceil(D[id]/2):D[id]))});
   const skip=s?!!s.skipSun:true,sdt=s&&s.start?new Date(String(s.start).slice(0,10)+"T00:00:00"):null,from=sdt&&!isNaN(sdt)&&sdt>today?sdt:today;
   const PN=(s&&s.pins)||{},PK=Object.keys(PN).filter(id=>LEAF[id]&&!DN[id]&&/^\d{4}-\d\d-\d\d$/.test(PN[id])),b0=sdt&&!isNaN(sdt)?sdt:today;
   const gpin=g=>{const p=g.map(id=>PK.includes(String(id))?PN[id]:null).filter(Boolean).sort()[0];return p?new Date(p+"T00:00:00"):null};
@@ -3491,7 +3513,7 @@ function villaStats(s){
   const Wf=workDays(from,Math.max(rem,1)+pinF+1,skip);let fin=rem?Wf[rem-1]:null;
   const span=spanP??G.reduce((a,g)=>a+Math.max(...g.map(id=>D[id])),0),plan=span?workDays(sdt&&!isNaN(sdt)?sdt:today,span+1,skip)[span-1]:null;
   const MK=d=>d.getFullYear()*12+d.getMonth(),F=[];let tf=0;
-  let fmx=0;G.forEach(g=>{let mg=0;if(PK.length){const p=gpin(g);tf=p&&p>=from?wdIdx(from,p,skip):fmx}g.forEach(id=>{if(DN[id])return;const r=WP[id]?Math.ceil(D[id]/2):D[id];if(!r)return;const pm={};for(let j=tf;j<tf+r;j++){const k=MK(Wf[j]);pm[k]=(pm[k]||0)+1}
+  let fmx=0;G.forEach(g=>{let mg=0;if(PK.length){const p=gpin(g);tf=p&&p>=from?wdIdx(from,p,skip):fmx}g.forEach(id=>{if(DN[id]||FX.has(+id))return;const r=WP[id]?Math.ceil(D[id]/2):D[id];if(!r)return;const pm={};for(let j=tf;j<tf+r;j++){const k=MK(Wf[j]);pm[k]=(pm[k]||0)+1}
     F.push({u:LEAF[id],s:Wf[tf],e:Wf[tf+r-1],r,pm,wip:WP[id]});mg=Math.max(mg,r)});fmx=Math.max(fmx,tf+mg);tf+=mg});if(PK.length&&F.length)fin=F.reduce((m,f)=>f.e>m?f.e:m,F[0].e);
   const PW=span?workDays(sdt&&!isNaN(sdt)?sdt:today,span+1,skip):[],PL={},ACT={};
   LEAVES.forEach(u=>{const d=D[u.id];PL[u.id]=d&&PW.length?{s:PW[T[u.id]],e:PW[T[u.id]+d-1]}:null;const x=s&&s.leaves&&s.leaves[u.id];ACT[u.id]=x&&x.done&&x.on&&x.src!="sheet"?new Date(String(x.on).slice(0,10)+"T00:00:00"):null});
@@ -3515,7 +3537,7 @@ function villaStats(s){
   return{has:!!s,PL,ACT,pct,C,P,N,DN,WP,rem,fin,plan,cat,tot,dd,Q,comp,F,SE,TG:(s&&s.tg)||{}};
 }
 const statsCache={};
-function stats(n){const s=getState(n);const sig=(s?(s.saved||"")+"|"+(s.start||"")+"|"+(s.skipSun?1:0):"none")+"|"+[...schedToday(n)].join(",")+"|"+iso(new Date());const c=statsCache[n];if(c&&c.sig==sig)return c.v;let v;VSN=n;try{v=villaStats(s)}catch(e){v=villaStats(baseState(n))}finally{VSN=null}statsCache[n]={sig,v};return v}
+function stats(n){const s=getState(n);const sig=(s?(s.saved||"")+"|"+(s.start||"")+"|"+(s.skipSun?1:0):"none")+"|"+[...schedToday(n)].join(",")+"|"+iso(new Date())+"|"+finSig(n);const c=statsCache[n];if(c&&c.sig==sig)return c.v;let v;VSN=n;try{v=villaStats(s)}catch(e){v=villaStats(baseState(n))}finally{VSN=null}statsCache[n]={sig,v};return v}
 const pctTxt=p=>(p>=99.95||p==0?Math.round(p):p.toFixed(1))+"%";
 function fillFor(st){if(!st.has)return"url(#hatch)";
   if(colorBy=="q"){const o=st.Q?st.Q.open:0;if(o)return`color-mix(in srgb,var(--bad) ${Math.min(85,25+o*12)}%,var(--panel))`;return st.Q&&(st.Q.acts||st.Q.closed)?"var(--okbg)":"var(--line2)"}
@@ -3865,7 +3887,7 @@ const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,"");
 // status words → d (done) / w (in progress) / t (to be started) / null (blank or not understood: leave as is)
 function codeOf(v){if(v==null)return null;if(v instanceof Date)return"d";if(typeof v=="number"){if(!isFinite(v))return null;if(v>20000&&v<80000)return"d";if(v<=0)return"t";if(v==1||v>=100)return"d";return"w"}
   const s=String(v).trim().toLowerCase().replace(/\s+/g," ");if(!s)return null;
-  if(/client/.test(s)&&/(comp|done|finish)/.test(s))return"c";
+  if(/waiting for approval/.test(s))return"w";if(/client/.test(s)&&/(comp|done|finish)/.test(s))return"c";
   if(/^(to ?be ?start|tbs\b|not ?(yet )?start|yet to start|pending|no\b|n\b|nil\b|none\b|-+$|0%?$|not done|to do|todo|not commenced|yts\b)/.test(s))return"t";
   if(/^(work ?in ?progress|wip\b|in ?progress|on ?going|ongoing|under ?(progress|construction|way)|started|running|partial|partly|in hand|ip\b|w\b|half|commenced|progress)/.test(s)||/progres/.test(s))return"w";
   const pc=s.match(/^(\d{1,3}(\.\d+)?)\s*%$/);if(pc){const x=+pc[1];return x>=100?"d":x<=0?"t":"w"}
@@ -5399,7 +5421,7 @@ function syMark(k){SY.dirty[k]=nowISO();sySave();syPill()}
 function syClear(k,t){if(SY.dirty[k]===t){delete SY.dirty[k];sySave()}}
 function syDone(k,v){SY.done[k]=v;ls.set("ak-updone",JSON.stringify(SY.done))}
 let syT=null;function syKick(d){clearTimeout(syT);syT=setTimeout(syFlush,d==null?1200:d)}
-const leafSig=u=>JSON.stringify([u.d,u.done,u.wip,u.chk,u.ph,u.df,u.xd,u.dn,u.custom,u.by,u.rem,u.on]);
+const leafSig=u=>JSON.stringify([u.d,u.done,u.wip,u.chk,u.ph,u.df,u.xd,u.dn,u.custom,u.by,u.rem,u.on,u.as||"",u.ae||""]);
 function sySig(){LEAVES.forEach(u=>SIG[u.id]=leafSig(u))}
 function dayLog(d){try{return JSON.parse(ls.get("ak-day:"+d)||"{}")||{}}catch(e){return{}}}
 // stamp each activity that changed since it was loaded, and note it in today's work log
@@ -5549,10 +5571,10 @@ async function wkPush(d){const l=wkLoad(d);const r=await DB.doc("work/"+d).get()
   for(let i=0;i<4;i++){const o0=out;out=await dbMerge("work/"+d,c=>{const o=wkMerge(o0,c||{rows:[],files:[]});o.date=o.date||d;o.saved=nowISO();return o},(a,b)=>wkMerge(b,a));
     const r3=await DB.doc("work/"+d).get();if(!wkLost(out,r3&&r3.exists?r3.data():{rows:[]}))break;await new Promise(z=>setTimeout(z,400+Math.random()*900))}
   const cur=wkLoad(d);if(JSON.stringify(cur.rows)===JSON.stringify(l.rows))ls.set("ak-work:"+d,JSON.stringify(out));else{cur.files=out.files;ls.set("ak-work:"+d,JSON.stringify(cur))}
-  if(view=="T"||view=="L")renderWk(view)}
-async function wkPull(d){if(!DB||!navigator.onLine||syDirty("w:"+d))return;try{const r=await DB.doc("work/"+d).get();if(r&&r.exists&&!syDirty("w:"+d)){const l=wkLoad(d);const out=wkMerge(l,r.data());wkHeal(d,l,r.data());if(JSON.stringify(out)!==JSON.stringify({date:l.date,rows:l.rows,files:l.files||[]})){ls.set("ak-work:"+d,JSON.stringify(out));if(view=="T"||view=="L")renderWk(view)}}}catch(e){}}
+  if(view=="T"||view=="L")bgDraw()}
+async function wkPull(d){if(!DB||!navigator.onLine||syDirty("w:"+d))return;try{const r=await DB.doc("work/"+d).get();if(r&&r.exists&&!syDirty("w:"+d)){const l=wkLoad(d);const out=wkMerge(l,r.data());wkHeal(d,l,r.data());if(JSON.stringify(out)!==JSON.stringify({date:l.date,rows:l.rows,files:l.files||[]})){ls.set("ak-work:"+d,JSON.stringify(out));if(view=="T"||view=="L")bgDraw()}}}catch(e){}}
 let wkAllT=0;function wkPullAll(){if(!DB||!navigator.onLine||Date.now()-wkAllT<60000)return;wkAllT=Date.now();
-  const take=docs=>{let ch=false;docs.forEach(x=>{const d=x.id;if(!/^\d{4}-\d\d-\d\d$/.test(d)||syDirty("w:"+d))return;const l=wkLoad(d);const out=wkMerge(l,x.data()||{});wkHeal(d,l,x.data()||{});if(JSON.stringify(out.rows)!==JSON.stringify(l.rows)||JSON.stringify(out.files)!==JSON.stringify(l.files||[])){ls.set("ak-work:"+d,JSON.stringify(out));ch=true}});if(ch){if(view=="T"||view=="L")renderWk(view);else if(view=="R")renderRd()}};
+  const take=docs=>{let ch=false;docs.forEach(x=>{const d=x.id;if(!/^\d{4}-\d\d-\d\d$/.test(d)||syDirty("w:"+d))return;const l=wkLoad(d);const out=wkMerge(l,x.data()||{});wkHeal(d,l,x.data()||{});if(JSON.stringify(out.rows)!==JSON.stringify(l.rows)||JSON.stringify(out.files)!==JSON.stringify(l.files||[])){ls.set("ak-work:"+d,JSON.stringify(out));ch=true}});if(ch)bgDraw()};
   try{const c=DB.collection("work");if(c.get)c.get().then(q=>take(q.docs)).catch(()=>{});else{let un=null;un=c.onSnapshot(q=>{take(q.docs);if(un){un();un=null}},()=>{})}}catch(e){}}
 function wkHistory(kind){const out=[];try{for(const k of wkDays(true)){const w=wkLoad(k);const rows=wkRows(w,kind);const f=(w.files||[]).find(x=>x.kind==kind&&!x.villa);const per=(w.files||[]).filter(x=>x.kind==kind&&x.villa).length;if(rows.length||f)out.push({d:w.date,rows,f,per})}}catch(e){}return out.sort((a,b)=>a.d<b.d?1:-1).slice(0,30)}
 async function wkFileBlob(f){const b=await IDB.get("wkf:"+f.id).catch(()=>null);if(b)return b;if(f.path&&SP)return SP.blob(f.path);if(f.aid){const x=await fetch(blobUrl(f.aid));if(x.ok)return x.blob()}throw new Error("This file isn't on this device yet. Connect to the internet and try again.")}
@@ -5563,8 +5585,9 @@ function wkHistHtml(V){const K=WKK[V],H=wkHistory(K.kind);if(!H.length)return"";
      <div class="wkhd1"><b>${new Date(h.d+"T00:00:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}</b><small>${plur(h.rows.length,"activity","activities")}${V=="L"?" · "+plur(wk,"worker"):""}${h.per?" · "+plur(h.per,"activity PDF"):""}</small></div>
      <span class="wkst ${st[0]}">${st[1]}</span>
      <div class="wkha">${h.d!=WKD[V]?`<button type="button" class="fxb sm" data-wkgo="${h.d}">Open</button>`:""}${h.f?`<button type="button" class="fxb sm" data-wkdl="${h.d}">Download</button>`:""}</div></li>`}).join("")}</ul></section>`}
-async function wkStoreNow(d){const w=wkLoad(d);await wkAutoFiles(w);const cur=wkLoad(d);cur.files=w.files;ls.set("ak-work:"+d,JSON.stringify(cur));if(DB){syMark("w:"+d);syKick()}if(view=="T"||view=="L")renderWk(view)}
-const wkRows=(w,kind)=>w.rows.filter(r=>r.kind==kind&&!r.del&&((kind!="plan"&&kind!="lab")||trIn(r.leaf))).sort((a,b)=>a.v-b.v||(LEAF[a.leaf]?LEAVES.indexOf(LEAF[a.leaf]):0)-(LEAF[b.leaf]?LEAVES.indexOf(LEAF[b.leaf]):0));
+async function wkStoreNow(d){const w=wkLoad(d);await wkAutoFiles(w);const cur=wkLoad(d);cur.files=w.files;ls.set("ak-work:"+d,JSON.stringify(cur));if(DB){syMark("w:"+d);syKick()}if(view=="T"||view=="L")bgDraw()}
+const wkGone=(w,r)=>{const t=iso(new Date());if(!w.date||w.date<t)return false;const f=finOf(r.v,r.leaf);if(!f)return false;if(w.date==t&&f.on&&f.on>=t)return false;return!w.rows.some(x=>x.kind=="lab"&&!x.del&&(x.pid==r.id||(+x.v==+r.v&&+x.leaf==+r.leaf)))};
+const wkRows=(w,kind)=>w.rows.filter(r=>r.kind==kind&&!r.del&&(kind!="plan"||!wkGone(w,r))&&((kind!="plan"&&kind!="lab")||trIn(r.leaf))).sort((a,b)=>a.v-b.v||(LEAF[a.leaf]?LEAVES.indexOf(LEAF[a.leaf]):0)-(LEAF[b.leaf]?LEAVES.indexOf(LEAF[b.leaf]):0));
 function actOptions(selId){return SEQ.map(q=>q.st.map(st=>{const us=[];st.ac.forEach(a=>a.sub.forEach(u=>us.push(u)));return`<optgroup label="${esc(q.n+" › "+st.n)}">${us.map(u=>`<option value="${u.id}"${u.id==selId?" selected":""}>${esc(u.n)}</option>`).join("")}</optgroup>`}).join("")).join("")}
 let wkDel=null;
 function renderWk(V){const K=WKK[V],box=$("view"+V);if(!box)return;const kind=K.kind;
@@ -6555,7 +6578,7 @@ function rdDay(d){const w=wkLoad(d),M=labMerged(w),P=M.filter(r=>r.planned),rep=
     done:P.filter(r=>r.st=="done").length,part:P.filter(r=>r.st=="part").length,none:P.filter(r=>r.st=="none").length,unrep:P.filter(r=>!r.lab).length,extra:M.filter(r=>!r.planned).length,why:{}};
   M.forEach(r=>{if(r.why&&(labDef(r)||r.st!="done"))o.why[r.why]=(o.why[r.why]||0)+1});return o}
 function rdEvents(days){const set=new Set(days),ev={comp:[],dr:[],dc:[],dn:[]};const keys=new Set(Object.keys(SITE));try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith("amr-planner:")&&!/:(last|_draft)$/.test(k))keys.add(k.slice(12))}}catch(e){}
-  keys.forEach(k=>{const s=villaSnap(k);if(!s||!s.leaves)return;LEAVES.forEach(u=>{const L=s.leaves[u.id];if(!L)return;const on=String(L.on||"").slice(0,10);if(L.done&&set.has(on))ev.comp.push({d:on,v:+k,u});
+  keys.forEach(k=>{const s=villaSnap(k);if(!s||!s.leaves)return;LEAVES.forEach(u=>{const L=s.leaves[u.id];if(!L)return;const on=String(L.on||"").slice(0,10);if(L.done&&L.src!="sheet"&&L.src!="client"&&set.has(on))ev.comp.push({d:on,v:+k,u});
     Object.values(L.df||{}).forEach(d=>{if(!d||d.del)return;if(set.has(d.raised))ev.dr.push({d:d.raised,v:+k,u,sev:d.sev});if(d.closed&&set.has(String(d.on||"").slice(0,10)))ev.dc.push({d:String(d.on).slice(0,10),v:+k,u})});
     (L.xd||[]).forEach(d=>{if(!d||d.del)return;if(set.has(d.raised))ev.dr.push({d:d.raised,v:+k,u,sev:d.sev})});(L.dn||[]).forEach(n=>{if(set.has(n.date))ev.dn.push({d:n.date,v:+k,u,amt:+n.amt||0,con:n.con})})})});return ev}
 function renderRd(){const box=$("viewR");if(!box)return;wkPullAll();const days=rdDays(),D=days.map(rdDay),ev=rdEvents(days);const by=k=>D.reduce((s,x)=>s+x[k],0);
@@ -7032,11 +7055,12 @@ const leafX=(n,id)=>{const s=getState(n);return s&&s.leaves&&s.leaves[id]||null}
 function ogItems(A,B){const T0=iso(today),out=[];const Y=iso(new Date(+today-864e5));
   const KS=new Set();if(A<T0){const x=new Date(A+"T00:00:00"),e=new Date((B<T0?B:Y)+"T00:00:00");let i=0;while(x<=e&&i<93){const d=iso(x);wkRows(wkLoad(d),"plan").forEach(r=>KS.add(r.v+"|"+r.leaf));const pc=wkLoad(d).rows.find(r=>r.id=="pc:"+d&&!r.del);if(pc&&pc.keys)pc.keys.forEach(k=>KS.add(k));x.setDate(x.getDate()+1);i++}}
   PLOTS.forEach(n=>{if(!scIn(n))return;const st=stats(n),seen=new Set();
-    if(B>=T0)st.F.forEach(f=>{const s=iso(f.s),e=iso(f.e);if(e>=A&&s<=B){seen.add(f.u.id);out.push({n,u:f.u,k:n+"|"+f.u.id,s:f.s,e:f.e,wip:!!f.wip,done:false,on:""})}});
-    if(A<T0){const pb=B<T0?B:Y;LEAVES.forEach(u=>{if(seen.has(u.id))return;const x=leafX(n,u.id),done=!!(x&&x.done),on=done&&x.on?String(x.on).slice(0,10):"",real=done&&x.src!="sheet";const pl=st.PL[u.id];
-      if(done&&on&&on<A)return;const plIn=pl&&pl.s&&iso(pl.e)>=A&&iso(pl.s)<=pb,onIn=real&&on&&on>=A&&on<=pb,wipIn=!done&&x&&x.wip&&pb>=iso(new Date(+today-30*864e5)),kIn=KS.has(n+"|"+u.id);
-      if(!plIn&&!onIn&&!wipIn&&!kIn)return;
-      out.push({n,u,k:n+"|"+u.id,s:pl&&pl.s?pl.s:new Date(on+"T00:00:00"),e:pl&&pl.e?pl.e:new Date(on+"T00:00:00"),wip:!done&&!!(x&&x.wip),done,on:real?on:"",past:true})})}});
+    if(B>=T0){const VP=villaPlan(n);LEAVES.forEach(u=>{const f=VP[u.id];if(!f||f.done||f.fin||!f.s)return;const s=iso(f.s),e=iso(f.e);if(e>=A&&s<=B){seen.add(u.id);out.push({n,u,k:n+"|"+u.id,s:f.s,e:f.e,wip:!!f.wip,done:false,on:""})}})}
+    if(A<T0){const pb=B<T0?B:Y;LEAVES.forEach(u=>{if(seen.has(u.id))return;const x=leafX(n,u.id),fz=finOf(n,u.id),done=!!(fz&&/^(done|client)$/.test(fz.k)),on=fz?fz.on:"",real=done&&!!on;const pl=st.PL[u.id];
+      // finished work shows only on the day it was finished
+      if(fz&&!(on&&on>=A&&on<=pb))return;const plIn=pl&&pl.s&&iso(pl.e)>=A&&iso(pl.s)<=pb,onIn=real&&on&&on>=A&&on<=pb,wipIn=!done&&x&&x.wip&&pb>=iso(new Date(+today-30*864e5)),kIn=KS.has(n+"|"+u.id);
+      if(!fz&&!plIn&&!onIn&&!wipIn&&!kIn)return;
+      const dd=new Date((on||A)+"T00:00:00");out.push({n,u,k:n+"|"+u.id,s:pl&&pl.s?pl.s:dd,e:pl&&pl.e?pl.e:dd,wip:!fz&&!!(x&&x.wip),done,on:real?on:"",past:!fz||done,fin:!!fz&&!done,fon:on})})}});
   return out}
 // project manager / admin: mark an activity completed on a past day
 function markDoneOn(n,id,d,on){const u=LEAF[id];if(!u)return;const now=nowISO(),by=(ROLE&&ROLE.name)||engName()||"";
@@ -7047,8 +7071,8 @@ function markDoneOn(n,id,d,on){const u=LEAF[id];if(!u)return;const now=nowISO(),
 const OGP={mode:"d",m:null,from:null,to:null};
 function ogRange(){const t=iso(today);if(OGP.mode=="m"){const m=OGP.m||t.slice(0,7);const a=new Date(m+"-01T00:00:00"),b=new Date(a.getFullYear(),a.getMonth()+1,0);return[iso(a),iso(b)]}
   if(OGP.mode=="r"){const a=OGP.from||t,b=OGP.to||iso(new Date(+today+13*864e5));return a<=b?[a,b]:[b,a]}const d=OG.d||t;return[d,d]}
-const ogWhen=x=>x.done?`done ${x.on?fmtS(new Date(x.on+"T00:00:00")):""}`:+x.e!=+x.s?`${fmtS(x.s)} – ${fmtS(x.e)}`:fmtS(x.s);
-const ogTag=x=>x.done?`<span class="ogt s">Done${x.on?" "+fmtS(new Date(x.on+"T00:00:00")):""}</span>`:x.past&&iso(x.e)<iso(today)?`<span class="ogt b">Not done</span>`:x.wip?`<span class="ogt w">In progress</span>`:`<span class="ogt p">Planned</span>`;
+const ogWhen=x=>x.fin?`finished ${fmtS(new Date(x.fon+"T00:00:00"))}`:x.done?`done ${x.on?fmtS(new Date(x.on+"T00:00:00")):""}`:+x.e!=+x.s?`${fmtS(x.s)} – ${fmtS(x.e)}`:fmtS(x.s);
+const ogTag=x=>x.fin?`<span class="ogt w">Finished, to approve</span>`:x.done?`<span class="ogt s">Done${x.on?" "+fmtS(new Date(x.on+"T00:00:00")):""}</span>`:x.past&&iso(x.e)<iso(today)?`<span class="ogt b">Not done</span>`:x.wip?`<span class="ogt w">In progress</span>`:`<span class="ogt p">Planned</span>`;
 // shared card body for Ongoing and the Tomorrow period view
 function ogBody(items,by,o){o=o||{};const G=ogGroups(items,by=="v"?"v":"a");if(!G.length)return"";
   const ck=x=>o.done?`<label class="ogck" title="Completed on ${fmtD(o.d)}"><input type="checkbox" data-ogdone="${x.k}"${x.done&&x.on==o.d?" checked":""}${x.done&&x.on!=o.d?" disabled":""}><span class="sr">Completed on ${fmtD(o.d)}</span></label>`:"";
@@ -7512,6 +7536,7 @@ function aprGet(d,v,leaf){return wkLoad(d).rows.find(r=>r.kind=="apr"&&!r.del&&r
 function aprAdd(d,v,leaf,src){const w=wkLoad(d);let r=w.rows.find(x=>x.kind=="apr"&&!x.del&&x.v==+v&&x.leaf==+leaf);const now=nowISO();
   if(r&&(r.st=="pend"||r.st=="ok"))return r;if(!r){r={id:`apr:${v}:${leaf}`,kind:"apr",v:+v,leaf:+leaf};w.rows.push(r)}Object.assign(r,{st:"pend",src,by:(ME&&ME.name)||engName()||"",eid:ME&&ME.id||"",at:now,mt:now,note:""});wkStore(w,true);aprBadge();return r}
 function aprDrop(d,v,leaf){const w=wkLoad(d),r=w.rows.find(x=>x.kind=="apr"&&!x.del&&x.v==+v&&x.leaf==+leaf&&x.st=="pend");if(r){r.del=true;r.mt=nowISO();wkStore(w,true);aprBadge()}}
+const aprDropAll=(v,leaf)=>aprAll().filter(r=>r.v==+v&&r.leaf==+leaf&&r.st=="pend").forEach(r=>aprDrop(r.d,v,leaf));
 function aprSet(d,v,leaf,st,note){const w=wkLoad(d),r=w.rows.find(x=>x.kind=="apr"&&!x.del&&x.v==+v&&x.leaf==+leaf);if(!r)return;r.st=st;r.note=note||"";r.pm={by:(ME&&ME.name)||(ROLE&&ROLE.name)||"Project manager",at:nowISO()};r.mt=r.pm.at;wkStore(w,true);aprBadge()}
 const aprChip=r=>!r?"":r.st=="ok"?`<span class="aprc ok">Approved by ${esc((r.pm&&r.pm.by)||"PM")}</span>`:r.st=="back"?`<span class="aprc bad">Sent back${r.note?": "+esc(r.note):""}</span>`:`<span class="aprc w">Waiting for PM approval</span>`;
 // labour: "Done" asks the PM; changing it back withdraws the request
@@ -7552,9 +7577,9 @@ function renderVst(){const box=$("viewU");if(!box)return;const v=villa(),pm=canE
         <div class="segv vsseg" role="group" aria-label="Status of ${esc(u.n)}"><button type="button" data-vss="todo" aria-pressed="${st=="todo"&&!wait}">Pending</button><button type="button" data-vss="wip" aria-pressed="${st=="wip"&&!wait}">In progress</button><button type="button" data-vss="done" aria-pressed="${st=="done"||wait}">${wait?"Waiting for PM":"Completed"}</button></div></li>`}).join("")||`<li class="fxempty">Nothing matches.</li>`}</ul><p class="fxmsg${VST.bad?" bad":""}" id="vsMsg" role="status">${esc(VST.msg)}</p></section></div>`;
   $("vsG").onchange=e=>{VST.g=e.target.value===""?"":+e.target.value;renderVst()};$("vsF").onchange=e=>{VST.f=e.target.value;renderVst()};
   box.querySelectorAll("[data-vs]").forEach(li=>li.querySelectorAll("[data-vss]").forEach(b=>b.onclick=()=>{const u=LEAF[li.dataset.vs],k=b.dataset.vss,msg={set className(c){VST.bad=/bad/.test(c);$("vsMsg").className=c},set textContent(t){VST.msg=t;$("vsMsg").textContent=t}};msg.className="fxmsg";VST.msg="";
-    if(u.done&&k!="done"){if(!pm){msg.className="fxmsg bad";msg.textContent="Only the project manager can reopen a completed activity.";return}u.done=false;u.src="";u.on="";u.wip=k=="wip"}
-    else if(k=="todo"){u.wip=false;aprDrop(today0,v,u.id)}
-    else if(k=="wip"){u.wip=true;aprDrop(today0,v,u.id)}
+    if(u.done&&k!="done"){if(!pm){msg.className="fxmsg bad";msg.textContent="Only the project manager can reopen a completed activity.";return}u.done=false;u.src="";u.on="";u.ae="";u.wip=k=="wip"}
+    else if(k=="todo"){u.ae="";u.wip=false;aprDropAll(v,u.id)}
+    else if(k=="wip"){u.ae="";u.wip=true;aprDropAll(v,u.id)}
     else if(k=="done"&&!u.done){if(pm){const full=canDone(u)&&!coMissing(u).length;markDoneOn(+v,u.id,today0,true);u.ckp=full?null:{by:(ME&&ME.name)||(ROLE&&ROLE.name)||"Project manager",at:nowISO()};aprSet(today0,v,u.id,"ok",full?"":"Approved with checklist pending");if(!full)msg.textContent=`${u.n}: completed, checklist pending (${clStat(u).open} points open${coMissing(u).length?", close-out photos missing":""}). It reaches 100% when the checklist is finished.`}
       else{u.wip=true;aprAdd(today0,v,u.id,"status");msg.textContent=canDone(u)?`${u.n}: sent to the PM for approval.`:`${u.n}: sent to the PM. The checklist still has ${clStat(u).open} open points; the PM can approve once it's complete.`}}
     const y=window.scrollY,bx=$("viewU"),by=bx.scrollTop;changed();saveNow();renderVst();bx.scrollTop=by;window.scrollTo(0,y)}))}
@@ -8395,20 +8420,22 @@ function livePlace(G,D,DN,WP,PN,st,skip){const tT=Math.max(0,wdIdx(st,today,skip
     let t0=p?wdIdx(st,new Date(p+"T00:00:00"),skip):mx;if(wip){if(t0>tT)t0=tT}else if(open.length)t0=Math.max(t0,tT);
     let gd=0;ids.forEach(id=>{let d=D[id]||0;if(d&&!DN[id]&&WP[id])d=Math.max(d,tT-t0+2);DE[id]=d;gd=Math.max(gd,d)});T0.push(t0);mx=Math.max(mx,open.length?t0+gd:Math.min(t0+gd,tT))});return{T0,DE,mx:Math.max(mx,...T0.map((t,i)=>t+Math.max(0,...(G[i].map(x=>DE[x.id??x]||0))))),tT}}
 schedule=function(){const st=startDate(),skip=$("sun").checked;const D={},DN={},WP={};LEAVES.forEach(u=>{D[u.id]=u.d;DN[u.id]=!!u.done;WP[u.id]=!u.done&&!!(u.wip||Object.keys(u.chk||{}).length)});
+  if(loadedVilla)finSet(loadedVilla).forEach(id=>{DN[id]=true;WP[id]=false});
   const {T0,DE,mx}=livePlace(GROUPS,D,DN,WP,PINS,st,skip);const W=workDays(st,Math.max(mx,1)+1,skip);const map={};
   GROUPS.forEach((g,gi)=>{const t=T0[gi];g.forEach(u=>{const d=DE[u.id];map[u.id]={t,gi,g,d,s:d?W[t]:null,e:d?W[t+d-1]:null,pin:!u.done&&PINS[u.id]||""}})});
   const stages=SEQ.map(q=>{let a=1e9,b=-1;const L=stageLeaves(q);L.forEach(u=>{const m=map[u.id];if(m&&m.d){a=Math.min(a,m.t);b=Math.max(b,m.t+m.d)}});const nd=L.filter(u=>u.done).length;return b<0?{q,days:0,nd,n:L.length}:{q,days:b-a,t0:a,t1:b,s:W[a],e:W[b-1],nd,n:L.length}});
   const serial=LEAVES.reduce((a,u)=>a+u.d,0);const pend=GROUPS.reduce((a,g)=>a+g.filter(u=>!u.done).reduce((m,u)=>Math.max(m,u.d),0),0);
   return{map,stages,tot:mx,W,serial,pend,end:mx?W[mx-1]:startDate()}};
 for(const k in VPC)delete VPC[k];
-villaPlan=function(n){n=+n;if(loadedVilla&&+loadedVilla==n){const S=schedule(),o={};LEAVES.forEach(u=>{const m=S.map[u.id];if(m&&m.s)o[u.id]={s:m.s,e:m.e,done:!!u.done,wip:!u.done&&!!(u.wip||Object.keys(u.chk||{}).length)}});return o}
-  const s=getState(n);const sig=(s?(s.saved||"")+"|"+(s.start||"")+"|"+(s.skipSun?1:0)+"|"+JSON.stringify(s.pins||{}):"none")+"|"+iso(new Date())+"|live";if(VPC[n]&&VPC[n].sig==sig)return VPC[n].v;
+villaPlan=function(n){n=+n;if(loadedVilla&&+loadedVilla==n){const S=schedule(),o={},FX=finSet(n);LEAVES.forEach(u=>{const m=S.map[u.id];if(m&&m.s)o[u.id]={s:m.s,e:m.e,done:!!u.done,fin:FX.has(u.id),wip:!u.done&&!!(u.wip||Object.keys(u.chk||{}).length)}});return o}
+  const s=getState(n);const sig=(s?(s.saved||"")+"|"+(s.start||"")+"|"+(s.skipSun?1:0)+"|"+JSON.stringify(s.pins||{}):"none")+"|"+iso(new Date())+"|live|"+finSig(n);if(VPC[n]&&VPC[n].sig==sig)return VPC[n].v;
   const D={},DN={},WP={},old=!!s&&(s.dv||1)<2;LEAVES.forEach(u=>{const x=s&&s.leaves&&s.leaves[u.id];const dv=x?+(old&&x.d==DEF1[u.id]?u.def:(x.d??u.def)):u.def;D[u.id]=Number.isFinite(dv)?Math.max(0,Math.min(999,Math.round(dv))):u.def;DN[u.id]=!!(x&&x.done)||(u.id==204&&inf204(s,x));WP[u.id]=!DN[u.id]&&!!(x&&(x.wip||(x.chk&&Object.keys(x.chk).length)))});
   const seen=new Set(),G=((s&&Array.isArray(s.groups))?s.groups:[]).map(g=>(Array.isArray(g)?g:[]).filter(id=>LEAF[id]&&!seen.has(id)&&seen.add(id))).filter(g=>g.length);gFill(G,seen,true);
   const skip=s?!!s.skipSun:true,sd=s&&s.start?new Date(String(s.start).slice(0,10)+"T00:00:00"):null,st=sd&&!isNaN(sd)?sd:today;
-  const {T0,DE,mx}=livePlace(G,D,DN,WP,(s&&s.pins)||{},st,skip);const W=workDays(st,Math.max(mx,1)+1,skip),o={};
-  G.forEach((g,gi)=>g.forEach(id=>{const d=DE[id];if(d)o[id]={s:W[T0[gi]],e:W[T0[gi]+d-1],done:DN[id],wip:WP[id]}}));VPC[n]={sig,v:o};return o};
-planFor=function(d){const D=new Date(d+"T00:00:00"),out=[];PLOTS.forEach(n=>{const P=villaPlan(n);for(const id in P){const m=P[id];if(m.done||!m.s)continue;
+  const FX=finSet(n,(s&&s.leaves)||{}),DF={...DN},WF={...WP};FX.forEach(id=>{DF[id]=true;WF[id]=false});
+  const {T0,DE,mx}=livePlace(G,D,DF,WF,(s&&s.pins)||{},st,skip);const W=workDays(st,Math.max(mx,1)+1,skip),o={};
+  G.forEach((g,gi)=>g.forEach(id=>{const d=DE[id];if(d)o[id]={s:W[T0[gi]],e:W[T0[gi]+d-1],done:DN[id],fin:FX.has(+id),wip:WP[id]}}));VPC[n]={sig,v:o};return o};
+planFor=function(d){const D=new Date(d+"T00:00:00"),out=[];PLOTS.forEach(n=>{const P=villaPlan(n);for(const id in P){const m=P[id];if(m.done||m.fin||!m.s)continue;
     if(m.s<=D&&m.e>=D){const u=LEAF[id];out.push({n,u,f:{u,s:m.s,e:m.e,wip:m.wip},k:n+"|"+id})}}});return out};
 // Tomorrow: never shows a day that has already passed, however the page was opened
 {const rw=renderWk;renderWk=function(V){if(V=="T"&&(!WKD.T||WKD.T<tomorrow()))WKD.T=tomorrow();return rw.apply(this,arguments)}}
@@ -8534,7 +8561,7 @@ const aprRow=(d,v,leaf)=>{const w=wkLoad(d),r=w.rows.find(x=>x.kind=="apr"&&!x.d
 function askDoneDate(u,cb){const t=iso(new Date());const d=fxDialog(`Complete: ${esc(u.n)}`,`<div class="cdd"><p class="fxsm">When was this finished? Leave today if it was finished today, or pick the date it was actually completed.</p>
   <label class="fxf"><span>Completed on</span><input class="fxi" type="date" id="cddOn" value="${u.ae&&u.ae<=t?u.ae:t}" max="${t}"${u.as?` min="${u.as}"`:""}></label>
   <div class="fxacts" style="margin:0"><button type="button" class="fxb pri" id="cddGo">Mark completed</button><button type="button" class="fxb fxgh" id="cddNo">Cancel</button></div></div>`);
-  $("cddNo").onclick=()=>{d.hidden=true};$("cddGo").onclick=()=>{const v=$("cddOn").value||t;if(v>t){$("cddOn").focus();return}d.hidden=true;cb(v)}}
+  $("cddNo").onclick=()=>{d.hidden=true};$("cddGo").onclick=()=>{const v=$("cddOn").value||t;if(v>t||(u.as&&v<u.as)){$("cddOn").focus();if(!$("cddM"))d.querySelector(".cdd").insertAdjacentHTML("beforeend",`<p class="wdter" id="cddM">${v>t?"Pick a date up to today.":"This is before the start date, "+fmtD(u.as)+"."}</p>`);return}d.hidden=true;cb(v)}}
 {const rv=renderVst;renderVst=function(){rv.apply(this,arguments);const box=$("viewU");if(!box)return;const v=villa();if(!v)return;
   box.querySelectorAll("[data-vs]").forEach(li=>{const u=LEAF[li.dataset.vs];const b=li.querySelector('[data-vss="done"]');if(!u||!b||u.done)return;
     const a=aprAll().find(r=>r.v==+v&&r.leaf==u.id&&r.st=="pend");if(a)return;
@@ -8551,18 +8578,28 @@ var APRON="";
 // Checklists page: start and end dates of the work
 function wdtPaint(){const lock=$("lock");if(!lock||!sel)return;const u=sel,t=iso(new Date());let box=$("wdt");if(!box){box=document.createElement("div");box.id="wdt";box.className="wdt";const cob=$("cob");(cob||lock.firstChild)?lock.insertBefore(box,cob||lock.firstChild):lock.appendChild(box)}
   box.classList.toggle("miss",!u.done&&(!u.as||!u.ae)&&clStat(u).tot-clStat(u).open>0);
-  box.innerHTML=`<h4>Work dates</h4><p>When the work on site started and finished. Needed before the activity goes to the project manager.</p>
-   <label class="fxf"><span>Started on</span><input class="fxi" type="date" id="wdtS" value="${u.as||""}" max="${t}"></label>
-   <label class="fxf"><span>Finished on</span><input class="fxi" type="date" id="wdtE" value="${u.ae||""}" max="${t}"${u.as?` min="${u.as}"`:""}></label>`;
-  const sv=()=>{const s=$("wdtS").value,e=$("wdtE").value;if(s&&e&&e<s){$("wdtE").value=s}u.as=$("wdtS").value;u.ae=$("wdtE").value;if(u.done&&u.ae&&u.src!="pm")u.on=u.ae;changed();saveNow();wdtPaint();try{ckpPaint();wdtGate()}catch(er){}};
-  $("wdtS").onchange=sv;$("wdtE").onchange=sv}
+  // built once per activity and then updated in place, so a redraw never closes an open date picker
+  const v=villa(),k=v+"|"+u.id;if(box.dataset.k!==k||!$("wdtS")){box.dataset.k=k;
+    box.innerHTML=`<h4>Work dates</h4><p>When the work on site started and finished. Needed before the activity goes to the project manager.</p>
+   <label class="fxf"><span>Started on</span><input class="fxi" type="date" id="wdtS"></label>
+   <label class="fxf"><span>Finished on</span><input class="fxi" type="date" id="wdtE"></label><p class="wdter" id="wdtM" role="status" hidden></p>`;
+    [["wdtS","as"],["wdtE","ae"]].forEach(([id,f])=>{const el=$(id);let tm=null;
+      const put=()=>{clearTimeout(tm);tm=null;const w=LEAF[u.id],x=el.value;if(!el.isConnected||villa()!==v||!w||(w[f]||"")===x)return;if(x&&(x<"2000-01-01"||x>iso(new Date()))){wdtSay("Pick a date up to today.");return}
+        w[f]=x;if(w.done&&w.ae&&w.src!="pm"&&wdtOk(w))w.on=w.ae;changed();saveNow();wdtPaint();try{ckpPaint();wdtGate()}catch(er){}};
+      // an empty value can just mean the date is still being typed: wait a moment before clearing it
+      el.onchange=()=>{clearTimeout(tm);if(el.value)put();else tm=setTimeout(put,1500)};el.onblur=()=>{if(tm)put();setTimeout(()=>{if(sel===u&&el.isConnected)wdtPaint()},0)}})}
+  const S=$("wdtS"),E=$("wdtE"),live=el=>document.activeElement===el&&Date.now()-TYT<10000;S.max=E.max=t;if(u.as)E.min=u.as;else E.removeAttribute("min");
+  [[S,"as"],[E,"ae"]].forEach(([el,f])=>{if(el.value!==(u[f]||"")&&!(live(el)&&(!el.value||el.value<"2000-01-01")))el.value=u[f]||""});
+  wdtSay(wdtOk(u)?"":`The finish date (${fmtD(u.ae)}) is before the start date (${fmtD(u.as)}). Correct one of them.`)}
+function wdtSay(m){const e=$("wdtM");if(e){e.hidden=!m;e.textContent=m}}
+const wdtOk=u=>!(u.as&&u.ae&&u.as>u.ae);
 // what's still needed before the engineer can send it
-function wdtNeed(u){const n=[];if(!u.as)n.push("the start date");if(!u.ae)n.push("the finish date");const m=coMissing(u);if(m.length)n.push(`photos for ${m.map(p=>PHS[p].toLowerCase()).join(", ")}`);return n}
+function wdtNeed(u){const n=[];if(!u.as)n.push("the start date");if(!u.ae)n.push("the finish date");else if(!wdtOk(u))n.push("a finish date that is not before the start date");const m=coMissing(u);if(m.length)n.push(`photos for ${m.map(p=>PHS[p].toLowerCase()).join(", ")}`);return n}
 function wdtGate(){const u=sel;if(!u)return;const rq=$("ckReq");let nd=$("ckNeed");const need=wdtNeed(u);
   if(rq&&!/waiting/i.test(rq.textContent)){rq.disabled=need.length>0;if(need.length){if(!nd){nd=document.createElement("p");nd.id="ckNeed";nd.className="ckneed";rq.after(nd)}nd.textContent=`Before sending, add ${need.length>1?need.slice(0,-1).join(", ")+" and "+need[need.length-1]:need[0]}.`}else if(nd)nd.remove()}else if(nd)nd.remove()}
 {const ck=ckpPaint;ckpPaint=function(){ck.apply(this,arguments);const rq=$("ckReq");const u=sel;if(rq&&u&&rq.onclick&&!rq.onclick.__w){const f=rq.onclick;rq.onclick=()=>{if(wdtNeed(u).length){wdtGate();return}const v=villa(),t=iso(new Date());f&&f();const [w,r]=aprRow(t,v,u.id);if(r){r.as=u.as;r.ae=u.ae;r.on=u.ae;wkStore(w,true)}ckpPaint()};rq.onclick.__w=1}wdtGate()}}
 // ticking "Mark as completed" also needs the dates
-{const dn=$("dn"),o=dn.onchange;dn.onchange=e=>{const u=sel;if(e.target.checked&&u&&!u.done&&(!u.as||!u.ae)){e.target.checked=false;const lm=$("lockmsg");lm.className="note warn";lm.textContent="Enter the dates the work started and finished first.";const b=$("wdt");if(b){b.classList.add("miss");b.scrollIntoView({block:"nearest",behavior:"smooth"})}return}
+{const dn=$("dn"),o=dn.onchange;dn.onchange=e=>{const u=sel;if(e.target.checked&&u&&!u.done&&(!u.as||!u.ae||!wdtOk(u))){e.target.checked=false;const lm=$("lockmsg");lm.className="note warn";lm.textContent="Enter the dates the work started and finished first.";const b=$("wdt");if(b){b.classList.add("miss");b.scrollIntoView({block:"nearest",behavior:"smooth"})}return}
   const r=o.call(dn,e);if(u&&u.done&&u.ae&&u.src!="pm"){u.on=u.ae;changed();saveNow()}return r}}
 {const r0=render;render=function(){r0.apply(this,arguments);if(view=="C")try{wdtPaint();wdtGate()}catch(e){}}}
 {const cp=coPaint;coPaint=function(){cp.apply(this,arguments);const b=$("cob");if(b&&sel&&!sel.done&&!canDone(sel)){const p=b.querySelector("p");if(p)p.textContent="Add photos of the work for each stage you have checked. They go to the project manager with the activity, and into the villa dossier."}try{wdtGate()}catch(e){}}}
@@ -8616,7 +8653,7 @@ function wkSyncAll(force){if(!DB||!navigator.onLine)return Promise.resolve(false
     try{const c=DB.collection("work");if(c.get)c.get().then(q=>fin(take(q.docs))).catch(()=>fin(false));else{let un=null;un=c.onSnapshot(q=>{const ch=take(q.docs);if(un){un();un=null}fin(ch)},()=>fin(false))}}catch(e){fin(false)}
     setTimeout(()=>fin(false),20000)});return SYW.p}
 function wkRefresh(){try{aprBadge()}catch(e){}const D=$("fxDlg");const busy=D&&D.contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);try{if(D&&!D.hidden&&!busy&&D.querySelector(".aptabs"))openApprovals(APT);else if(D&&!D.hidden&&!busy&&D.querySelector(".mebox")&&!D.querySelector(".meman[open]"))mePick()}catch(e){}
-  try{if(view=="U")renderVst();else if(view=="T"||view=="L")renderWk(view)}catch(e){}}
+  try{if(view=="U"){if(!busyTyping())renderVst()}else bgDraw()}catch(e){}}
 {let n=0;const w=setInterval(()=>{if(DB||++n>60){clearInterval(w);if(DB){wkSyncAll(true).then(()=>{if(ME&&!people().some(p=>p.id==ME.id)&&people().length){const s=people().find(p=>pNorm(p.name)==pNorm(ME.name));if(s)meSet(s)}})}}},1000)}
 setInterval(()=>{if(document.visibilityState=="visible")wkSyncAll()},60000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible")wkSyncAll()});
@@ -8779,9 +8816,9 @@ const DFLD=["done","wip","src","on","ckp","ckpm","pw","dmt"];
 {const l0=leafSet;leafSet=function(n,id,fn){return l0.call(this,n,id,x=>{fn(x);x.dmt=nowI()})}}
 // an open villa takes in changes made on other phones as they arrive
 function vsRemote(){const v=villa();if(!v||!loadedVilla||String(loadedVilla)!=String(v))return;if(openBusy())return;const k=vkey(String(v));if(syDirty(k))return;const r=SITE[k];if(!r||!(r.v>=3)||!r.leaves)return;
-  const ch=LEAVES.some(u=>{const x=r.leaves[u.id];if(!x)return false;return dSig(u)!==dSig(x)||["chk","pa","ph","df","xd"].some(q=>cnS(u[q]||{})!==cnS(x[q]||{}))});if(!ch)return;
+  const ch=LEAVES.some(u=>{const x=r.leaves[u.id];if(!x)return false;return dSig(u)!==dSig(x)||(u.as||"")!==(x.as||"")||(u.ae||"")!==(x.ae||"")||["chk","pa","ph","df","xd"].some(q=>cnS(u[q]||{})!==cnS(x[q]||{}))});if(!ch)return;
   const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&!$("fxDlg").contains(a))return;const mm=syMerge(snapshot(),r);apply(mm,false);try{render()}catch(e){}if(cnS(mm.leaves)!==cnS(r.leaves))queueSave();vsSoon()}
-let vsT=null;function vsSoon(){clearTimeout(vsT);vsT=setTimeout(()=>{try{if(view=="U")renderVst();else if(view=="S")paintMap();else if(view=="O")renderOverview();else if(["T","L","R","W","N"].includes(view))scRefresh();else if(view=="P"||view=="C")render()}catch(e){}},250)}
+let vsT=null;function vsSoon(){clearTimeout(vsT);vsT=setTimeout(()=>{if(busyTyping()&&view!="C"&&view!="P"){vsT=setTimeout(vsSoon,1500);return}try{if(view=="G")renderOg();else if(view=="U")renderVst();else if(view=="S")paintMap();else if(view=="O")renderOverview();else if(["T","L","R","W","N"].includes(view))scRefresh();else if(view=="P"||view=="C")render()}catch(e){}},250)}
 // ---- 2. the PM's choices for finishing an activity, used by approvals, the site diary and the status page ----
 const BKR=["Fill the checklist","Add or retake photos","Re-verify on site","Other"];
 function pmFinish(v,leaf,d,how,note){const by=PMN(),t=nowI();markDoneOn(+v,+leaf,d,true);
@@ -9402,7 +9439,7 @@ body:has(.fxdlg:not([hidden])) .fxinst{visibility:hidden;pointer-events:none}`;d
 // what is still needed before this activity can be marked completed, in the order the engineer does it
 function cmpNeed(u){const s=clStat(u),o=[];const ph=coPhases(u),miss=coMissing(u);
   o.push({k:"pts",ok:s.tot>0&&s.open==0,t:s.open?`${s.open} of ${s.tot} points still to answer`:`All ${s.tot} points answered`,go:"Go to the next one"});
-  o.push({k:"dates",ok:!!(u.as&&u.ae),t:u.as&&u.ae?`Work dates: ${fmtD(u.as)} to ${fmtD(u.ae)}`:!u.as&&!u.ae?"Start and finish dates of the work":!u.as?"Start date of the work":"Finish date of the work",go:"Add dates"});
+  o.push({k:"dates",ok:!!(u.as&&u.ae)&&wdtOk(u),t:!wdtOk(u)?"A finish date that is not before the start date":u.as&&u.ae?`Work dates: ${fmtD(u.as)} to ${fmtD(u.ae)}`:!u.as&&!u.ae?"Start and finish dates of the work":!u.as?"Start date of the work":"Finish date of the work",go:"Add dates"});
   o.push({k:"photos",ok:!miss.length,t:miss.length?`Close-out photos still needed: ${miss.map(p=>PHS[p]).join(", ")}`:`Close-out photos: ${ph.map(p=>PHS[p]).join(", ")}`,go:"Add photos"});return o}
 function cmpGo(k){const u=sel;let el=null;
   if(k=="pts"){const it=items(u),x=it.find(x=>!u.chk[x.k]);if(x){if(x.ph!=clPhase){clPhase=x.ph;render()}el=document.querySelector(`#cl li[data-k="${CSS.escape(x.k)}"]`)}}
@@ -9432,7 +9469,7 @@ let clTapK=null;$("cl").addEventListener("click",e=>{const li=e.target.closest("
 {const a0=afterChk;afterChk=function(u){window.__lqHold=performance.now()+600;const k=clTapK;clTapK=null;const q=k?`#cl li[data-k="${CSS.escape(k)}"]`:null;const li=q&&document.querySelector(q);if(li){try{clScroller(li).style.overflowAnchor="none"}catch(e){}}const t0=li?li.getBoundingClientRect().top:null;
   const r=a0.apply(this,arguments);try{if(typeof ckPaint=="function")ckPaint()}catch(e){}if(t0!=null){const n=document.querySelector(q);if(n){const d=n.getBoundingClientRect().top-t0;try{if(Math.abs(d)>1)clScroller(n).scrollTop+=d}catch(e){}}const sc=clScroller(n||li);requestAnimationFrame(()=>requestAnimationFrame(()=>{try{sc.style.overflowAnchor=""}catch(e){}}))}return r}}
 // ---------- v72: tell people when a new version is out, so nobody keeps working on an old one ----------
-const APPV="6.71.0";
+const APPV="6.72.0";
 (function(){if(!("serviceWorker" in navigator))return;let shown=false;
   async function chk(){if(shown||!navigator.onLine||location.protocol!="https:"||!navigator.serviceWorker.controller)return;try{const r=await fetch("sw.js",{cache:"no-store"});if(!r.ok)return;const m=(await r.text()).match(/ak-checklists-([0-9.]+)/);if(!m||m[1]===APPV)return;
       shown=true;const b=document.createElement("button");b.type="button";b.id="updBtn";b.textContent="A new version of the app is ready · Update";
@@ -9717,14 +9754,17 @@ if(view=="U")try{renderVst()}catch(e){}
 // ---- site diary: list only work that was really left out ----
 const dPlus=(d,k)=>{const x=new Date(d+"T00:00:00");x.setDate(x.getDate()+k);return iso(x)};
 function rdNext(d){let n=dPlus(d,1);if(new Date(n+"T00:00:00").getDay()==0&&!(wkLoad(n).rows||[]).some(r=>r.kind=="plan"&&!r.del))n=dPlus(d,2);return n}
-const planSet=d=>new Set((wkLoad(d).rows||[]).filter(r=>r.kind=="plan"&&!r.del).map(r=>(+r.v)+"|"+(+r.leaf)));
-function planSplit(d){const w=wkLoad(d),r=(w.rows||[]).find(x=>x.id=="pc:"+d&&!x.del);const raw=d>=iso(new Date())?planFor(d).map(x=>x.k):r&&r.keys?r.keys:null;if(!raw)return null;const here=planSet(d),nx=rdNext(d),next=planSet(nx),keep=[],moved=[];
-  [...new Set(raw)].forEach(k=>{const [v,l]=k.split("|").map(Number);if(!LEAF[l]||!trIn(l))return;if(here.has(v+"|"+l)){keep.push(k);return}if(cbLocked(v,l))return;const x=isOpenV(v)?LEAF[l]:leafX(v,l);if(x&&x.done&&(!x.on||String(x.on).slice(0,10)<=d))return;if(next.has(v+"|"+l)){moved.push(k);return}keep.push(k)});return{keep,moved,nx}}
+const planSet=d=>new Set(wkRows(wkLoad(d),"plan").map(r=>(+r.v)+"|"+(+r.leaf)));
+// finished work never needs a reason. Reports over a period still count a real reason that was recorded before the work got done.
+function planSplit(d){const w=wkLoad(d),r=(w.rows||[]).find(x=>x.id=="pc:"+d&&!x.del);const raw=d>=iso(new Date())?planFor(d).map(x=>x.k):r&&r.keys?r.keys:null;if(!raw)return null;const here=planSet(d),nx=rdNext(d),next=planSet(nx),keep=[],moved=[],fin=[];
+  const day=view=="R"&&RD.mode=="day",S=new Map((w.rows||[]).filter(x=>x.kind=="skip"&&!x.del).map(x=>[(+x.v)+"|"+(+x.leaf),x]));
+  [...new Set(raw)].forEach(k=>{const [v,l]=k.split("|").map(Number);if(!LEAF[l]||!trIn(l))return;const q=v+"|"+l;if(here.has(q)){keep.push(k);return}const f=finOf(v,l);
+    if(f){const y=S.get(q);if(!day&&f.on>d&&y&&y.why&&y.why!="Other"){keep.push(k);return}if(f.k!="client")fin.push(k);return}if(next.has(q)){moved.push(k);return}keep.push(k)});return{keep,moved,nx,fin}}
 planKeys=function(d){const s=planSplit(d);return s?s.keep:null};
-{const rr=renderRd;renderRd=function(){rr.apply(this,arguments);try{if(RD.mode!="day")return;const s=planSplit(RD.d),h=$("wkSkip")||$("viewR").querySelector(".dngrid .fxp");const m=s?s.moved.filter(k=>scIn(+k.split("|")[0])).length:0;if(m&&h&&!$("rdMv")){const p=document.createElement("p");p.id="rdMv";p.className="fxsm";p.style.margin="0 0 10px";p.textContent=`${plur(m,"activity was","activities were")} scheduled for ${fmtD(s.nx)} instead, so ${m==1?"it is":"they are"} not listed as left out.`;const q=h.querySelector("p.fxsm");q?q.after(p):h.appendChild(p)}}catch(e){}}}
+{const rr=renderRd;renderRd=function(){rr.apply(this,arguments);try{if(RD.mode!="day")return;const s=planSplit(RD.d),h=$("wkSkip")||$("viewR").querySelector(".dngrid .fxp");const sc=k=>scIn(+k.split("|")[0]),m=s?s.moved.filter(sc).length:0,fn=s?s.fin.filter(sc):[],fa=fn.filter(k=>finOf(...k.split("|")).k!="done").length;if((m||fn.length)&&h&&!$("rdMv")){const p=document.createElement("p");p.id="rdMv";p.className="fxsm";p.style.margin="0 0 10px";p.textContent=[fn.length?`${plur(fn.length,"activity is","activities are")} already finished${fa?` (${fa} waiting for approval)`:""}, so no reason is needed.`:"",m?`${plur(m,"activity was","activities were")} scheduled for ${fmtD(s.nx)} instead, so ${m==1?"it is":"they are"} not listed as left out.`:""].filter(Boolean).join(" ");const q=h.querySelector("p.fxsm");q?q.after(p):h.appendChild(p)}}catch(e){}}}
 
 // ---- status sheet: the new wording, colours, and an export that shows which checklists are finished ----
-const XS={c:["Completed by client","9DC3E6","1F3864"],d:["Done","A9D08E","1E4620"],p:["Done - checklist pending","FFD966","5F4700"],k:["Done - checklist completed","70AD47","FFFFFF"],w:["Work In Progress","F4B183","6B2F00"],t:["To Be started","FFFFFF","7F7F7F"]};
+const XS={c:["Completed by client","9DC3E6","1F3864"],d:["Done","A9D08E","1E4620"],p:["Done - checklist pending","FFD966","5F4700"],k:["Done - checklist completed","70AD47","FFFFFF"],a:["Done - waiting for approval","C6E0B4","1E4620"],w:["Work In Progress","F4B183","6B2F00"],t:["To Be started","FFFFFF","7F7F7F"]};
 const xEsc=s=>String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const xCol=i=>{let s="";for(i++;i;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s};
 // a small .xlsx writer with cell colours (the bundled spreadsheet library can't write colours)
@@ -9743,13 +9783,13 @@ async function xlsxBook(sheets){await loadZip();const styles=[{}],key={"{}":0};c
   z.file("xl/styles.xml",`${H}<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="${borders.length}">${borders.join("")}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xf.length}">${xf.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
   parts.forEach((p,i)=>z.file(`xl/worksheets/sheet${i+1}.xml`,p));return z.generateAsync({type:"blob",compression:"DEFLATE",mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})}
 async function statusBook(ck){const HD={b:1,c:"FFFFFF",f:"1F2F46",a:"center",w:1},NM={b:1,c:"1F2F46",f:"F2F4F7"},cnt={};const pend=[];
-  const code=(n,u)=>{if(cbLocked(n,u.id))return"c";const st=stats(n);if(st.DN[u.id]){if(!ck)return"d";const c=ckInfo(n,u.id);if(!c.ok){const x=isOpenV(n)?u:leafX(n,u.id)||{};pend.push([n,u,c,x.src=="sheet"?"":x.on])}return c.ok?"k":"p"}return st.WP[u.id]?"w":"t"};
+  const code=(n,u)=>{if(cbLocked(n,u.id))return"c";const st=stats(n);if(st.DN[u.id]){if(!ck)return"d";const c=ckInfo(n,u.id);if(!c.ok){const x=isOpenV(n)?u:leafX(n,u.id)||{};pend.push([n,u,c,x.src=="sheet"?"":x.on])}return c.ok?"k":"p"}{const f=finOf(n,u.id);if(f&&(f.k=="appr"||f.k=="fin"))return"a"}return st.WP[u.id]?"w":"t"};
   const cell=k=>{cnt[k]=(cnt[k]||0)+1;const [t,f,c]=XS[k];return{v:t,s:k=="t"?{c,a:"center"}:{f,c,a:"center"}}};
   const rows=[["Number","SubStage","Days Required",...PLOTS.map(n=>VN(String(n).padStart(2,"0")))].map(v=>({v,s:HD}))];
   LEAVES.forEach((u,i)=>rows.push([{v:i+1,s:{...NM,a:"center"}},{v:u.n,s:NM},{v:u.def,s:{...NM,a:"center"}},...PLOTS.map(n=>cell(code(n,u)))]));
   rows.push(["",{v:"Total days (all stages)",s:NM},{v:LEAVES.reduce((a,u)=>a+u.def,0),s:{...NM,a:"center"}}]);
-  const T={c:"Finished before PMC took over",d:"Finished by PMC",k:"Finished by PMC, and its checklist is completed and approved",p:"Finished by PMC, but its checklist is not completed yet",w:"Work is going on",t:"Not started yet"};
-  const K=[["Colour and status","What it means","Activities"].map(v=>({v,s:HD})),...(ck?["c","k","p","w","t"]:["c","d","w","t"]).map(k=>[{v:XS[k][0],s:{f:XS[k][1],c:XS[k][2],b:1}},{v:T[k],s:{w:1,c:"1F2F46"}},{v:cnt[k]||0,s:{a:"center",b:1,c:"1F2F46"}}]),[],[{v:`Exported ${new Date().toLocaleString("en-GB",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}`,s:{n:1,c:"7F7F7F"}}]];
+  const T={c:"Finished before PMC took over",d:"Finished by PMC",k:"Finished by PMC, and its checklist is completed and approved",p:"Finished by PMC, but its checklist is not completed yet",a:"Finished on site; the project manager has not approved it yet",w:"Work is going on",t:"Not started yet"};
+  const K=[["Colour and status","What it means","Activities"].map(v=>({v,s:HD})),...(ck?["c","k","p","a","w","t"]:["c","d","a","w","t"]).map(k=>[{v:XS[k][0],s:{f:XS[k][1],c:XS[k][2],b:1}},{v:T[k],s:{w:1,c:"1F2F46"}},{v:cnt[k]||0,s:{a:"center",b:1,c:"1F2F46"}}]),[],[{v:`Exported ${new Date().toLocaleString("en-GB",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}`,s:{n:1,c:"7F7F7F"}}]];
   const S=[{name:"Status",rows,cols:[9,38,14,...PLOTS.map(()=>ck?26:20)],fx:3,fy:1,h:{0:24}},{name:"Colour key",rows:K,cols:[30,58,12]}];
   if(ck){const B={c:"1F2F46",w:1};S.push({name:"Checklists pending",fy:1,filter:pend.length>0,cols:[13,24,36,14,16,14,46],rows:[["Villa","Stage","Activity","Done on","Points answered","Open defects","What is pending"].map(v=>({v,s:HD})),...pend.sort((a,b)=>a[0]-b[0]||LEAVES.indexOf(a[1])-LEAVES.indexOf(b[1])).map(([n,u,c,on])=>[VN(n),u.seq.n,u.n,on?fmtD(String(on).slice(0,10)):"",`${c.a} of ${c.t}`,c.od||0,c.why].map(v=>({v,s:B})))]})}
   return{blob:await xlsxBook(S),cnt}}
@@ -9761,6 +9801,32 @@ document.addEventListener("click",e=>{if(e.target.closest&&e.target.closest("#ex
 CFG.base={path:"meta/baseline",get:()=>({v:CB1}),pick:x=>({v:x.v||{}}),put:x=>{const ch=cnS(CB1)!==cnS(x.v||{});CB1=x.v||{};ls.set("ak-cbase",JSON.stringify({v:CB1}));if(ch)cbRelock()},show:()=>{}};
 function cbRelock(){cbReset();for(const k in SITE)cbFix(k,SITE[k]);PLOTS.forEach(n=>{statsCache[n]=null;if(typeof VPC!="undefined")delete VPC[+n]});if(loadedVilla){cbOpenFix(loadedVilla);try{render()}catch(e){}}try{if(view=="S")paintMap();else if(view=="O")renderOverview()}catch(e){}}
 {let n=0;const w=setInterval(()=>{if(DB){clearInterval(w);try{DB.doc("meta/baseline").onSnapshot(d=>{if(d.exists)cfgIn("base",d.data())},()=>{})}catch(e){}}else if(++n>120)clearInterval(w)},500)}
+// ---------- v76: work dates stay put; one "finished on site" rule for the planner, Tomorrow, Ongoing and the site diary ----------
+// each work date carries the time it was last changed, so a sync can never put an older (or empty) date back
+var DTB={v:null,m:{}};
+{const s0=snapshot;snapshot=function(){const s=s0.apply(this,arguments);try{const same=DTB.v!=null&&String(DTB.v)==String(loadedVilla),now=nowISO();
+  LEAVES.forEach(u=>{const b=DTB.m[u.id]||["",""],x=s.leaves&&s.leaves[u.id];if(same){if((u.as||"")!==b[0])u.asm=now;if((u.ae||"")!==b[1])u.aem=now}DTB.m[u.id]=[u.as||"",u.ae||""];if(x){if(u.asm)x.asm=u.asm;if(u.aem)x.aem=u.aem}});DTB.v=loadedVilla}catch(e){}return s}}
+{const a0=apply;apply=function(s){a0.apply(this,arguments);LEAVES.forEach(u=>{const x=((s&&s.leaves)||{})[u.id]||{};u.asm=x.asm||"";u.aem=x.aem||"";DTB.m[u.id]=[u.as||"",u.ae||""]});DTB.v=loadedVilla;sySig()}}
+{const m0=syMerge;syMerge=function(l,r){const o=m0(l,r);try{for(const id in o.leaves){const a=(l.leaves||{})[id],b=(r.leaves||{})[id];if(!a||!b)continue;const p=o.leaves[id]={...o.leaves[id]};
+  [["as","asm"],["ae","aem"]].forEach(([f,m])=>{const ta=String(a[m]||""),tb=String(b[m]||"");const v=ta>tb?a[f]:tb>ta?b[f]:a[f]&&b[f]?p[f]||b[f]:a[f]||b[f];if(v)p[f]=v;else delete p[f];if(ta||tb)p[m]=ta>tb?ta:tb})}}catch(e){console.warn("dates",e)}return o}}
+{const v=villa();let s=null;try{s=v?JSON.parse(ls.get("amr-planner:"+vkey(v))||"null"):null}catch(e){}LEAVES.forEach(u=>{const x=((s&&s.leaves)||{})[u.id]||{};u.asm=x.asm||"";u.aem=x.aem||"";DTB.m[u.id]=[u.as||"",u.ae||""]});DTB.v=loadedVilla;sySig()}
+// undoing a completion also clears the finish date: the work is not finished
+{const mk=markDoneOn;markDoneOn=function(n,id,d,on){if(!on){const now=nowISO();if(isOpenV(n)){if(LEAF[id])LEAF[id].ae=""}else{const s=getState(n),x=s&&s.leaves&&s.leaves[id];if(x&&x.ae){x.ae="";x.aem=now}}}return mk.apply(this,arguments)}}
+// a year still being typed (0002, 0020, 0202) is not a date yet
+document.addEventListener("change",e=>{const t=e.target;if(t&&t.type=="date"&&t.value&&t.value<"2000-01-01")e.stopImmediatePropagation()},true);
+["focusin","input","pointerdown","keydown"].forEach(k=>document.addEventListener(k,()=>{TYT=Date.now()},true));
+// what the lists leave out, and why
+function finNote(){let a=0,f=0;PLOTS.forEach(n=>{if(!scIn(n))return;finSet(n).forEach(id=>{if(!trIn(id))return;if(finOf(n,id).k=="appr")a++;else f++})});if(!a&&!f)return"";const pm=canEdit("plan");
+  return`<div class="finn"><span>${a?`<b>${plur(a,"finished activity is","finished activities are")}</b> waiting for ${pm?"your":"the PM's"} approval`:""}${a&&f?", and ":""}${f?`<b>${f}</b> ${f==1?"has":"have"} a finish date but ${f==1?"is":"are"} not sent for approval yet`:""}. Finished work is not listed here.</span>${pm&&a?`<button type="button" class="fxb sm" data-finap="1">Review</button>`:""}</div>`}
+document.addEventListener("click",e=>{if(e.target.closest&&e.target.closest("[data-finap]"))openApprovals()});
+{const st=document.createElement("style");st.textContent=`.finn{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin:12px 0 0;padding:10px 12px;border-radius:12px;background:var(--okbg,rgba(30,140,90,.10));font-size:13px}.finn span{flex:1 1 220px;min-width:0}
+.wdter{margin:8px 0 0;color:var(--bad);font-size:13px;font-weight:600}`;document.head.appendChild(st)}
+{const wp=wkPlanHtml;wkPlanHtml=function(d){const h=wp.apply(this,arguments),i=h.indexOf('<div class="wkpf">');return i<0?h:h.slice(0,i)+finNote()+h.slice(i)}}
+{const ro=renderOg;renderOg=function(){ro.apply(this,arguments);const k=$("viewG")&&$("viewG").querySelector(".ogk");if(k)k.insertAdjacentHTML("afterend",finNote())}}
+{const rr=renderRd;renderRd=function(){rr.apply(this,arguments);const box=$("viewR");if(!box)return;box.querySelectorAll("tr[data-rdv][data-rdl]").forEach(tr=>{const f=finOf(+tr.dataset.rdv,+tr.dataset.rdl);if(!f||f.k=="done"||f.k=="client"||tr.querySelector(".rdfin"))return;const c=tr.children[4]||tr.lastElementChild,b=c&&c.querySelector(".rdpm"),h=` <span class="aprc pend rdfin">${f.k=="appr"?"Finished · waiting for approval":"Finished "+fmtD(f.on)}</span>`;if(b)b.insertAdjacentHTML("beforebegin",h);else if(c)c.insertAdjacentHTML("beforeend",h)})}}
+for(const k in VPC)delete VPC[k];PLOTS.forEach(n=>statsCache[n]=null);
+try{if(["T","L"].includes(view))renderWk(view);else if(view=="G")renderOg();else if(view=="R")renderRd()}catch(e){}
+
 // installed app: register the offline cache
 if(window.AKAPP&&"serviceWorker" in navigator&&(location.protocol=="https:"||location.hostname=="localhost")){navigator.serviceWorker.register("sw.js").catch(()=>{})}
 
