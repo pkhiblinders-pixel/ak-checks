@@ -9469,7 +9469,7 @@ let clTapK=null;$("cl").addEventListener("click",e=>{const li=e.target.closest("
 {const a0=afterChk;afterChk=function(u){window.__lqHold=performance.now()+600;const k=clTapK;clTapK=null;const q=k?`#cl li[data-k="${CSS.escape(k)}"]`:null;const li=q&&document.querySelector(q);if(li){try{clScroller(li).style.overflowAnchor="none"}catch(e){}}const t0=li?li.getBoundingClientRect().top:null;
   const r=a0.apply(this,arguments);try{if(typeof ckPaint=="function")ckPaint()}catch(e){}if(t0!=null){const n=document.querySelector(q);if(n){const d=n.getBoundingClientRect().top-t0;try{if(Math.abs(d)>1)clScroller(n).scrollTop+=d}catch(e){}}const sc=clScroller(n||li);requestAnimationFrame(()=>requestAnimationFrame(()=>{try{sc.style.overflowAnchor=""}catch(e){}}))}return r}}
 // ---------- v72: tell people when a new version is out, so nobody keeps working on an old one ----------
-const APPV="6.77.0";
+const APPV="6.78.0";
 (function(){if(!("serviceWorker" in navigator))return;let shown=false;
   async function chk(){if(shown||!navigator.onLine||location.protocol!="https:"||!navigator.serviceWorker.controller)return;try{const r=await fetch("sw.js",{cache:"no-store"});if(!r.ok)return;const m=(await r.text()).match(/ak-checklists-([0-9.]+)/);if(!m||m[1]===APPV)return;
       shown=true;const b=document.createElement("button");b.type="button";b.id="updBtn";b.textContent="A new version of the app is ready · Update";
@@ -10200,6 +10200,41 @@ document.addEventListener("keydown",e=>{const b=e.target.closest&&e.target.close
 @media(max-width:760px){.xgh{margin:2px 2px 14px}.xg{--sw:52px;--gh:min(42vh,330px);--ow:270px;gap:3px;scrollbar-width:none}.xp.on{min-width:min(68%,var(--ow))}.xl{bottom:12px}.xl i{width:40px;height:40px;margin-left:-20px;top:4px}.xt{left:54px;right:8px}.xt b{white-space:normal;font-size:15px;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.xt small{font-size:12px}.xad{font-size:12px}}
 @media(prefers-reduced-motion:reduce){.xp,.xt,.xp.on .xt,.xin .xs,.xp img{transition:none!important;animation:none!important}}`;document.head.appendChild(st)}
 if(view=="U")try{renderVst()}catch(e){}
+
+// ---------- v82: an answer is saved the moment it is given; leaving a villa or the app never drops a waiting save; answers lost earlier come back from the log ----------
+// a save always goes to the villa whose work is on screen, even while another villa is being opened
+{const s0=saveNow;saveNow=function(){const el=$("vn"),nv=el.value;if(loadedVilla&&villa()&&vkey(villa())!==vkey(String(loadedVilla))){el.value=String(loadedVilla);try{return s0.apply(this,arguments)}finally{el.value=nv}}return s0.apply(this,arguments)}}
+const saveWaiting=()=>{if(saveT&&loadedVilla)try{saveNow()}catch(e){console.warn("save",e)}};
+{const o0=openVilla;openVilla=async function(){saveWaiting();const r=await o0.apply(this,arguments);
+  // two villas opened one after the other: the last one chosen is the one shown
+  if(loadedVilla&&villa()&&vkey(villa())!==vkey(String(loadedVilla))&&!openVilla.again){openVilla.again=true;try{await o0.call(this,villa())}finally{openVilla.again=false}}return r}}
+{const a0=apply;apply=function(){if(saveT&&loadedVilla&&villa()&&vkey(villa())!==vkey(String(loadedVilla)))saveWaiting();return a0.apply(this,arguments)}}
+addEventListener("pagehide",saveWaiting);addEventListener("beforeunload",saveWaiting);document.addEventListener("visibilitychange",()=>{if(document.hidden)saveWaiting()});
+// the answer and its "Yes by" line are stored together, for the same villa
+{const l0=ckLog;ckLog=function(v,u,ch){const r=l0.call(this,loadedVilla||v,u,ch);if(ch.length)saveWaiting();return r}}
+// other edits: never wait more than two seconds, however fast the taps come
+{let t0=0;const q0=queueSave;queueSave=function(){const now=Date.now();if(!saveT)t0=now;const r=q0.apply(this,arguments);if(now-t0>2000&&!(document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName))){t0=now;saveNow()}return r}}
+// ---- answers that the log has but the checklist lost ----
+let CKHN=-1;
+function ckHeal(){if(openBusy()||SY.busy)return null;const M=ckIndex(true),by=new Map();M.forEach((H,key)=>{const L=H[H.length-1];if(!L||!CKL[L.to])return;const n=+L.v,id=+L.leaf;if(!L.to||!LEAF[id]||!PLOTS.includes(n))return;const g=n+"|"+id;(by.get(g)||by.set(g,[]).get(g)).push(L)});
+  let tot=0;const vs=new Set(),st=new Map();by.forEach((R,g)=>{const[n,id]=g.split("|").map(Number);if(cbLocked(n,id))return;const open=loadedVilla&&String(loadedVilla)==String(n),k=vkey(String(n));let s=null;
+    if(!open){s=st.get(n);if(!s){const q=getState(n)||baseState(n);if(!q)return}}
+    const x=open?LEAF[id]:(((s||getState(n)||baseState(n)).leaves||{})[id]||{}),view0=open?x:Object.assign(Object.create(LEAF[id]),{chk:x.chk||{},custom:x.custom||[],df:x.df||{}});
+    let it;try{it=new Map(items(view0).map(q=>[q.k,q.t]))}catch(e){return}
+    // only where nothing is marked now, the point is still the same point, and nobody cleared it later
+    const fix=R.filter(L=>!((x.chk||{})[L.k])&&it.has(L.k)&&(L.k[0]!="c"||!L.t||it.get(L.k)===L.t)&&!(((x.chx||{})[L.k]||"")>String(L.at)));if(!fix.length)return;
+    let y=x;if(!open){if(!s){s=JSON.parse(JSON.stringify(getState(n)||baseState(n)));s.v=s.v||3;s.villa=String(n);s.leaves=s.leaves||{};st.set(n,s)}y=s.leaves[id]||(s.leaves[id]={d:LEAF[id].def,done:false,wip:false,src:"",chk:{},custom:[],by:"",rem:"",on:""})}
+    y.chk={...(y.chk||{})};y.cht={...(y.cht||{})};if(y.chx)y.chx={...y.chx};
+    fix.forEach(L=>{y.chk[L.k]=L.to;y.cht[L.k]=L.at;if(y.chx)delete y.chx[L.k];if(L.to=="n"&&!(y.df||{})[L.k])y.df={...(y.df||{}),[L.k]:{sev:"Major",cat:defCat(LEAF[id]),who:"",due:"",note:"",closed:false,on:"",by:"",raised:String(L.at).slice(0,10),after:[]}}});
+    // restoring is not today's work, so it is not counted for whoever has the app open
+    if(open){CKTB[id]={...y.chk};SIG[id]=leafSig(y);try{SUMM[id]=lsum(y)}catch(e){}}
+    tot+=fix.length;vs.add(n)});
+  st.forEach((s,n)=>{const k=vkey(String(n));SITE[k]=s;ls.set("amr-planner:"+k,JSON.stringify(s));statsCache[n]=null;if(typeof VPC!="undefined")delete VPC[+n];if(DB)syMark(k)});
+  if(tot){if(loadedVilla&&vs.has(+loadedVilla)){saveNow();try{render()}catch(e){}}if(DB)syKick(400);vsSoon();status(`${plur(tot,"checklist answer")} restored from the log in ${plur(vs.size,"villa")}`)}
+  return{tot,vs:[...vs]}}
+// runs once the log and the villas have arrived, and again when new log lines come in
+{const go=()=>{try{let n=0;ckIndex(true).forEach(a=>n+=a.length);if(n!==CKHN){const r=ckHeal();if(r)CKHN=n}}catch(e){console.warn("restore",e)}};let first=true;const run=async()=>{if(!DB)return;if(first){try{await wkSyncAll();await DB.collection("villas").get()}catch(e){return}first=false}go()};
+  setTimeout(run,9000+Math.random()*6000);setInterval(()=>{if(!document.hidden)run()},45000)}
 
 // installed app: register the offline cache
 if(window.AKAPP&&"serviceWorker" in navigator&&(location.protocol=="https:"||location.hostname=="localhost")){navigator.serviceWorker.register("sw.js").catch(()=>{})}
